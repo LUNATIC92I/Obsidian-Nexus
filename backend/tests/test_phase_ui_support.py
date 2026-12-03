@@ -1,5 +1,9 @@
 """Backend behaviour the UI depends on: retention, lab ground truth, network classification, mission counters."""
+import json
+import os
 from datetime import timedelta
+
+import pytest
 
 from onx.api.soc import _is_external
 from onx.db import SessionLocal
@@ -91,3 +95,111 @@ def test_docker_sandbox_command(monkeypatch):
         if network:
             assert cmd[cmd.index("--network") + 1] == network
         assert cmd[-4:] == ["instrumentisto/nmap:latest", "-sT", "--", "192.0.2.10"]
+
+
+def test_forced_password_change_is_enforced(client, admin):
+    from starlette.websockets import WebSocketDisconnect
+
+    from tests.conftest import login
+    r = client.post("/api/users", headers=admin, json={"username": "newhire", "email": "newhire@lab.example", "role": "analyst",
+                                                        "password": "Initial!Passw0rd-77"})
+    assert r.status_code == 201
+    h = login(client, "newhire", "Initial!Passw0rd-77")
+    assert client.get("/api/auth/me", headers=h).json()["must_change_password"] is True
+    blocked = client.get("/api/alerts", headers=h)
+    assert blocked.status_code == 403 and "password change required" in blocked.text
+    with client.websocket_connect("/api/ws") as ws:
+        ws.send_json({"token": h["Authorization"].split()[1]})
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+        assert closed.value.code == 4403
+    same = client.post("/api/auth/password", headers=h, json={"current_password": "Initial!Passw0rd-77", "new_password": "Initial!Passw0rd-77"})
+    assert same.status_code == 422
+    ok = client.post("/api/auth/password", headers=h, json={"current_password": "Initial!Passw0rd-77", "new_password": "Changed!Passw0rd-78"})
+    assert ok.status_code == 200
+    h2 = login(client, "newhire", "Changed!Passw0rd-78")
+    assert client.get("/api/alerts", headers=h2).status_code == 200
+
+
+def test_live_topics_follow_permissions():
+    import asyncio
+
+    from onx.core.events import EventHub
+    from onx.core.rbac import permissions_for
+
+    async def run():
+        hub = EventHub()
+        hub._redis_checked = True  # in-process delivery for this test
+        hub.bind_loop(asyncio.get_running_loop())
+        viewer = hub.subscribe(permissions_for("viewer", []))
+        admin_q = hub.subscribe(permissions_for("admin", []))
+        for topic in ("system", "alerts", "approvals", "tools", "agents", "unknown_topic"):
+            hub.publish(topic, {"x": 1})
+        await asyncio.sleep(0)
+
+        def topics(q):
+            out = []
+            while not q.empty():
+                out.append(json.loads(q.get_nowait())["topic"])
+            return out
+        return topics(viewer), topics(admin_q)
+
+    viewer, admin_topics = asyncio.run(run())
+    assert viewer == ["system", "alerts"]
+    assert admin_topics == ["system", "alerts", "approvals", "tools", "agents"]
+
+
+@pytest.mark.skipif(not os.environ.get("ONX_TEST_REDIS_URL"), reason="needs ONX_TEST_REDIS_URL")
+def test_events_cross_processes_through_redis(monkeypatch):
+    """A publisher without an event loop (a worker) reaches subscribers of another hub (the API) through Redis."""
+    import asyncio
+    import dataclasses
+
+    from onx.core import events
+    from onx.core.rbac import permissions_for
+
+    base = events.get_settings()
+    monkeypatch.setattr(events, "get_settings", lambda: dataclasses.replace(base, redis_url=os.environ["ONX_TEST_REDIS_URL"]))
+
+    async def run():
+        api = events.EventHub()
+        api.bind_loop(asyncio.get_running_loop())
+        q = api.subscribe(permissions_for("admin", []))
+        api.start_relay()
+        await asyncio.sleep(0.5)
+        worker = events.EventHub()  # no loop bound: like a Dramatiq process
+        worker.publish("missions", {"id": 42, "status": "completed"})
+        try:
+            msg = await asyncio.wait_for(q.get(), timeout=5)
+        finally:
+            api.stop_relay()
+        return json.loads(msg)
+
+    msg = asyncio.run(run())
+    assert msg["topic"] == "missions" and msg["data"] == {"id": 42, "status": "completed"}
+
+
+def test_ip_with_port_matches_ip_scope():
+    from onx.core.scope import normalize_target, target_in_scope
+    assert normalize_target("192.0.2.10:443") == ("ip", "192.0.2.10")
+    assert target_in_scope("192.0.2.10:443", ["192.0.2.0/24"], []).allowed
+    assert not target_in_scope("192.0.2.10:443", ["198.51.100.0/24"], []).allowed
+    assert not target_in_scope("192.0.2.10:443", ["192.0.2.0/24"], ["192.0.2.10"]).allowed
+    with pytest.raises(Exception, match="invalid port"):
+        normalize_target("lab.example:70000")
+
+
+def test_tool_run_status_requires_a_real_result():
+    from onx.tools.gateway import run_succeeded
+    from onx.tools.registry import TOOLS
+    from onx.tools.sandbox import ExecResult
+
+    def res(code, artifacts=None):
+        return ExecResult(code, "", "", 1.0, "docker", artifacts or {})
+    zap, nmap = TOOLS["zap_baseline"], TOOLS["nmap"]
+    assert run_succeeded(zap, res(2, {"report.json": "{}"}), {"findings": []})  # warnings found, report written
+    assert not run_succeeded(zap, res(1), {})  # crashed before writing its report
+    assert not run_succeeded(zap, res(3, {"report.json": "{}"}), {})
+    assert run_succeeded(nmap, res(0), {"hosts": []})
+    assert not run_succeeded(nmap, res(1), {})
+    assert not run_succeeded(nmap, res(0), {"parse_error": "bad xml"})

@@ -8,7 +8,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 IMPACT_LEVELS = ["low", "medium", "high", "critical"]
@@ -58,8 +58,12 @@ def normalize_target(target: str) -> tuple[str, str]:
     host = t.lower().rstrip(".")
     if ":" in host:  # host:port
         host, _, port = host.rpartition(":")
-        if not port.isdigit():
+        if not port.isdigit() or not 0 < int(port) < 65536:
             raise ScopeError("invalid port")
+        try:  # ip:port is an address, matched against IP and CIDR scope entries
+            return "ip", str(ipaddress.ip_address(host))
+        except ValueError:
+            pass
     if not _HOST_RE.match(host):
         raise ScopeError(f"invalid hostname: {t}")
     return "host", host
@@ -79,7 +83,7 @@ def _entry_matches(entry: str, kind: str, value: str) -> bool:
     entry = entry.strip().lower()
     if not entry:
         return False
-    if entry.startswith("http://") or entry.startswith("https://"):
+    if entry.startswith(("http://", "https://")):
         entry = (urlparse(entry).hostname or "").lower()
     if kind in {"ip", "cidr"}:
         try:
@@ -124,7 +128,7 @@ def check_operation(engagement, target: str, tool: str, impact: str, now: dateti
     reasons: list[str] = []
     if engagement is None:
         return ScopeDecision(False, ["no engagement: active operations require an authorised engagement"])
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if engagement.status != "active":
         reasons.append(f"engagement status is '{engagement.status}', must be 'active'")
     if not engagement.approved_by:
@@ -133,7 +137,7 @@ def check_operation(engagement, target: str, tool: str, impact: str, now: dateti
         reasons.append("engagement has no written authorisation reference")
 
     def _aware(d):
-        return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+        return d if d is None or d.tzinfo else d.replace(tzinfo=UTC)
     starts, ends = _aware(engagement.starts_at), _aware(engagement.ends_at)
     if starts and now < starts:
         reasons.append("engagement window has not started")

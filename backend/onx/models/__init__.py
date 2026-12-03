@@ -1,16 +1,16 @@
 """ORM models for OBSIDIAN NEXUS."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Index
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from onx.db import Base
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class TimestampMixin:
@@ -291,7 +291,7 @@ class Evidence(Base, DemoMixin):
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     source_host: Mapped[str] = mapped_column(String(255), default="")
     analysis: Mapped[dict] = mapped_column(JSON, default=dict)
-    custody: Mapped[list["CustodyEntry"]] = relationship(back_populates="evidence", lazy="selectin", order_by="CustodyEntry.id")
+    custody: Mapped[list[CustodyEntry]] = relationship(back_populates="evidence", lazy="selectin", order_by="CustodyEntry.id")
 
 
 class CustodyEntry(Base):
@@ -430,7 +430,7 @@ class Mission(Base, TimestampMixin, DemoMixin):
     tokens_used: Mapped[int] = mapped_column(Integer, default=0)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    tasks: Mapped[list["MissionTask"]] = relationship(back_populates="mission", lazy="selectin", order_by="MissionTask.seq", cascade="all, delete-orphan")
+    tasks: Mapped[list[MissionTask]] = relationship(back_populates="mission", lazy="selectin", order_by="MissionTask.seq", cascade="all, delete-orphan")
 
 
 class MissionTask(Base, TimestampMixin):

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import { Loading } from './components/ui'
 import { useAuth } from './lib/auth'
+import ChangePassword from './pages/ChangePassword'
 import Login from './pages/Login'
 
 const P = {
@@ -36,6 +37,7 @@ function Guard() {
   const loc = useLocation()
   if (loading) return <div className="h-full flex items-center justify-center"><Loading /></div>
   if (!me) return <Navigate to="/login" state={{ from: loc.pathname + loc.search }} replace />
+  if (me.must_change_password) return <Navigate to="/change-password" replace />
   return <Layout />
 }
 
@@ -51,6 +53,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/change-password" element={<ChangePassword />} />
       <Route element={<Guard />}>
         {routes.map(([path, C]) => <Route key={path} path={path} element={<Suspense fallback={<Loading />}><C /></Suspense>} />)}
         <Route path="*" element={<Navigate to="/" replace />} />

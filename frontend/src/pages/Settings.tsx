@@ -10,7 +10,7 @@ import { useAction, useApi } from '../lib/hooks'
 
 export default function Settings() {
   const { can, me } = useAuth()
-  const [tab, setTab] = useState<'account' | 'system'>(me?.must_change_password ? 'account' : 'account')
+  const [tab, setTab] = useState<'account' | 'system'>('account')
   return (
     <div>
       <PageHeader title="System Settings" subtitle="Your account security (password, MFA, sessions) and, for administrators, platform configuration and runtime status." />

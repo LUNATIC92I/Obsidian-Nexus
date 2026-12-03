@@ -1,34 +1,87 @@
-"""In-process pub/sub hub that feeds WebSocket clients (and Redis pub/sub when configured)."""
+"""Pub/sub hub that feeds WebSocket clients.
+
+Without Redis, events are fanned out in process. With ONX_REDIS_URL, every process (API replicas, Dramatiq
+workers) publishes to one Redis channel and each API process relays that channel to its own WebSocket clients,
+so events produced by workers reach the console.
+
+Each subscriber only receives topics its permissions allow (TOPIC_PERMISSIONS); unknown topics are not sent.
+"""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+import threading
+from datetime import UTC, datetime
 from typing import Any
 
+from onx.config import get_settings
+
 log = logging.getLogger("onx.events")
+CHANNEL = "onx:events"
+
+# topic -> permission required to receive it (None: any authenticated user)
+TOPIC_PERMISSIONS: dict[str, str | None] = {
+    "system": None,
+    "events": "soc:read", "alerts": "soc:read", "notifications": "soc:read",
+    "intel": "intel:read", "vulns": "vulns:read",
+    "agents": "agents:read", "missions": "missions:read", "workflows": "automation:read",
+    "tools": "tools:read", "jobs": "overview:read", "approvals": "approvals:read",
+}
+
+
+def topic_allowed(topic: str, permissions: set[str]) -> bool:
+    from onx.core.rbac import has_permission
+    if topic not in TOPIC_PERMISSIONS:
+        return False
+    need = TOPIC_PERMISSIONS[topic]
+    return need is None or has_permission(permissions, need)
 
 
 class EventHub:
     def __init__(self) -> None:
-        self._subscribers: set[asyncio.Queue] = set()
+        self._subscribers: dict[asyncio.Queue, set[str]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._redis = None
+        self._redis_checked = False
+        self._listener: threading.Thread | None = None
+        self._stop = threading.Event()
 
+    # ---------------------------------------------------------------- subscribers (API process)
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
 
-    def subscribe(self) -> asyncio.Queue:
+    def subscribe(self, permissions: set[str] | None = None) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=500)
-        self._subscribers.add(q)
+        self._subscribers[q] = set(permissions or ())
         return q
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
-        self._subscribers.discard(q)
+        self._subscribers.pop(q, None)
+
+    # ---------------------------------------------------------------- publishing (any process)
+    def _client(self):
+        if not self._redis_checked:
+            self._redis_checked = True
+            url = get_settings().redis_url
+            if url:
+                import redis
+                self._redis = redis.Redis.from_url(url, socket_timeout=2, socket_connect_timeout=2)
+        return self._redis
 
     def publish(self, topic: str, data: Any) -> None:
-        """Thread safe publish usable from sync code."""
-        msg = json.dumps({"topic": topic, "ts": datetime.now(timezone.utc).isoformat(), "data": data}, default=str)
+        """Thread safe publish usable from sync code, in the API or in a worker."""
+        msg = json.dumps({"topic": topic, "ts": datetime.now(UTC).isoformat(), "data": data}, default=str)
+        r = self._client()
+        if r is not None:
+            try:
+                r.publish(CHANNEL, msg)
+                return
+            except Exception as exc:
+                log.warning("event publish to Redis failed (%s); delivering locally only", exc)
+        self._deliver(topic, msg)
+
+    def _deliver(self, topic: str, msg: str) -> None:
         loop = self._loop
         if loop is None or loop.is_closed():
             return
@@ -37,16 +90,55 @@ class EventHub:
         except RuntimeError:
             running = None
         if running is loop:
-            self._fanout(msg)
+            self._fanout(topic, msg)
         else:
-            loop.call_soon_threadsafe(self._fanout, msg)
+            loop.call_soon_threadsafe(self._fanout, topic, msg)
 
-    def _fanout(self, msg: str) -> None:
-        for q in list(self._subscribers):
+    def _fanout(self, topic: str, msg: str) -> None:
+        for q, perms in list(self._subscribers.items()):
+            if not topic_allowed(topic, perms):
+                continue
             try:
                 q.put_nowait(msg)
             except asyncio.QueueFull:
                 log.warning("dropping websocket message for slow subscriber")
+
+    # ---------------------------------------------------------------- Redis relay (API process)
+    def start_relay(self) -> None:
+        """Relay the Redis channel to local subscribers. No-op without Redis."""
+        if self._client() is None or self._listener is not None:
+            return
+        self._stop.clear()
+        self._listener = threading.Thread(target=self._relay, daemon=True, name="onx-events-relay")
+        self._listener.start()
+
+    def stop_relay(self) -> None:
+        self._stop.set()
+
+    def _relay(self) -> None:
+        import redis
+        backoff = 1.0
+        while not self._stop.is_set():
+            try:
+                client = redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=5)
+                ps = client.pubsub(ignore_subscribe_messages=True)
+                ps.subscribe(CHANNEL)
+                backoff = 1.0
+                while not self._stop.is_set():
+                    m = ps.get_message(timeout=1.0)
+                    if not m or m.get("type") != "message":
+                        continue
+                    raw = m["data"].decode() if isinstance(m["data"], bytes) else str(m["data"])
+                    try:
+                        topic = json.loads(raw).get("topic", "")
+                    except ValueError:
+                        continue
+                    self._deliver(topic, raw)
+                ps.close()
+            except Exception as exc:
+                log.warning("event relay disconnected (%s); retrying in %.0fs", exc, backoff)
+                self._stop.wait(backoff)
+                backoff = min(backoff * 2, 30.0)
 
 
 hub = EventHub()

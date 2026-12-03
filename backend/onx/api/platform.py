@@ -362,7 +362,8 @@ class ConnIn(BaseModel):
 @router.put("/integrations/{key}")
 def configure(key: str, body: ConnIn, p: Principal = Depends(require("integrations:admin")), db: Session = Depends(get_db)):
     from onx.integrations.adapters import ADAPTERS
-    from onx.integrations.service import configure as conf, public
+    from onx.integrations.service import configure as conf
+    from onx.integrations.service import public
     if key not in ADAPTERS:
         raise HTTPException(404, "unknown connector")
     conf(db, key, body.values, body.enabled)

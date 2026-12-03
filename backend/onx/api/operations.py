@@ -228,7 +228,7 @@ async def parse_output(tool: str = Query(..., pattern="^(nmap|nuclei|httpx|subfi
     raw = (await file.read(30 * 1024 * 1024)).decode("utf-8", "replace")
     try:
         parsed = parsers.parse(tool, raw)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise HTTPException(422, f"could not parse {tool} output: {e}") from e
     result = {"parsed": parsed}
     if tool == "nmap":
@@ -331,7 +331,7 @@ async def import_scan(scanner: str = Query(..., pattern="^(nuclei|zap)$"), engag
     raw = (await file.read(30 * 1024 * 1024)).decode("utf-8", "replace")
     try:
         parsed = parsers.parse(scanner, raw)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise HTTPException(422, f"could not parse: {e}") from e
     res = upsert_findings(db, parsed["findings"], scanner, p.name, engagement_id)
     audit.record(db, p.name, "vuln.imported", details={"scanner": scanner, **res}, ip=p.ip)
@@ -365,6 +365,7 @@ def cvss_calc(body: CvssIn, p: Principal = Depends(require("vulns:read"))):
 @router.get("/tools")
 def tools(p: Principal = Depends(require("tools:read"))):
     import shutil
+
     from onx.config import get_settings
     s = get_settings()
     return {"sandbox": {"mode": s.sandbox, "docker_cli": shutil.which("docker") is not None},

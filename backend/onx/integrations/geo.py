@@ -14,7 +14,7 @@ def _reader():
     try:
         import geoip2.database  # optional dependency
         return geoip2.database.Reader(path)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -28,7 +28,7 @@ def lookup(ip: str) -> dict | None:
         return None
     try:
         c = r.city(ip)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
     return {"country": c.country.iso_code, "country_name": c.country.name, "city": c.city.name,
             "lat": c.location.latitude, "lon": c.location.longitude, "source": "geolite2"}

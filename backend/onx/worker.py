@@ -11,6 +11,6 @@ dramatiq.set_broker(RedisBroker(url=get_settings().redis_url or "redis://localho
 
 @dramatiq.actor(max_retries=0, time_limit=60 * 60 * 1000, queue_name="onx")
 def execute_job(job_id: int) -> None:
-    from onx.core.jobs import run_job
     import onx.registry  # noqa: F401 - registers job handlers
+    from onx.core.jobs import run_job
     run_job(job_id)

@@ -40,7 +40,8 @@ npm install
 npm run dev
 ```
 
-Sign in as `admin` with the bootstrap password. You must change it at first login.
+Sign in as `admin` with the bootstrap password. The API refuses every other request until that
+password is changed, and the console opens the change form first.
 
 ## Full stack (Docker Compose)
 
@@ -79,9 +80,19 @@ represents real attacks. Keep it disabled in production.
 ## Tests
 
 ```sh
-cd backend && pip install -r requirements-dev.txt && python -m pytest tests -q
-cd frontend && npm run build    # type check and production build
+cd backend && pip install -r requirements-dev.txt
+ruff check . && python -m pytest tests -q
+# optional: the same suite on PostgreSQL and Redis
+ONX_TEST_DATABASE_URL=postgresql+psycopg2://onx:pw@localhost/onx_test \
+ONX_TEST_MIGRATIONS_PG_URL=postgresql+psycopg2://onx:pw@localhost/onx_migrations \
+ONX_TEST_REDIS_URL=redis://localhost:6379/0 python -m pytest tests -q
+
+cd frontend && npm ci && npm run build     # type check and production build
+npm run e2e                                 # Playwright: starts a throwaway API and the built console
 ```
+
+`.github/workflows/ci.yml` runs all of this, builds both images, validates the Compose files and the
+Kubernetes manifests.
 
 ## Language models
 

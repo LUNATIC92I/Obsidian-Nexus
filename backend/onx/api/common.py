@@ -25,7 +25,7 @@ def parse_dt(v: str | None) -> datetime | None:
     try:
         from onx.soc.normalize import parse_ts
         return parse_ts(v)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise HTTPException(422, f"invalid datetime {v}") from e
 
 

@@ -24,6 +24,7 @@ def _mission(payload: dict) -> dict:
 @job_handler("agent.run")
 def _agent(payload: dict) -> dict:
     from sqlalchemy import select
+
     from onx.agents.engine import run_agent
     from onx.core.rbac import permissions_for
     from onx.models import User

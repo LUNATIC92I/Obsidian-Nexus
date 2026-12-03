@@ -14,7 +14,8 @@ from onx.api.deps import Principal, require
 from onx.core import audit
 from onx.core.control import get_setting
 from onx.db import get_db
-from onx.intelligence import formats, ioc as iocmod
+from onx.intelligence import formats
+from onx.intelligence import ioc as iocmod
 from onx.intelligence.kql import iocs_to_kql
 from onx.intelligence.service import correlate, expire_indicators, rescore, search, suspicious_infrastructure, trends, upsert
 from onx.models import Indicator, IndicatorSighting, IntelFeed, SecurityEvent, utcnow

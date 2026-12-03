@@ -28,7 +28,7 @@ def init_engine(url: str | None = None):
     _engine = create_engine(url, **kwargs)
     if url.startswith("sqlite"):
         @event.listens_for(_engine, "connect")
-        def _fk(dbapi_conn, _):  # noqa: ANN001
+        def _fk(dbapi_conn, _):
             dbapi_conn.execute("PRAGMA foreign_keys=ON")
     _SessionLocal = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
     return _engine
@@ -40,7 +40,7 @@ def get_engine():
     return _engine
 
 
-def SessionLocal() -> Session:  # noqa: N802
+def SessionLocal() -> Session:
     if _SessionLocal is None:
         init_engine()
     return _SessionLocal()  # type: ignore[misc]
@@ -54,6 +54,14 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
-def create_all() -> None:
-    import onx.models  # noqa: F401  (register models)
-    Base.metadata.create_all(get_engine())
+def migrate() -> str | None:
+    """Apply schema migrations (Alembic), or with ONX_AUTO_MIGRATE=false only check that the schema is current."""
+    from onx import migrations
+    engine = get_engine()
+    if get_settings().auto_migrate:
+        return migrations.upgrade(engine)
+    with engine.connect() as conn:
+        rev = migrations.current(conn)
+    if rev != migrations.head():
+        raise RuntimeError(f"database schema is at {rev}, expected {migrations.head()}: run `alembic upgrade head`")
+    return rev

@@ -11,7 +11,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const reload = useCallback(async () => {
     if (!session.get()) { setMe(null); setLoading(false); return }
-    try { setMe(await api.get<Me>('/auth/me')); live.start() } catch { setMe(null); session.set(null) } finally { setLoading(false) }
+    try { const m = await api.get<Me>('/auth/me'); setMe(m); if (!m.must_change_password) live.start() } catch { setMe(null); session.set(null) } finally { setLoading(false) }
   }, [])
   useEffect(() => { reload() }, [reload])
   useEffect(() => session.subscribe(() => { if (!session.get()) setMe(null) }), [])

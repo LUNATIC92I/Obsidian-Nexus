@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -134,7 +134,7 @@ def enrich_cve(db: Session, cve_id: str) -> dict:
                 d = a.cve(conn.config, secrets_of(conn), cve_id)
                 if d:
                     row.description, row.cvss_score, row.cvss_vector, row.cwe, row.references = d["description"], d["cvss_score"], d["cvss_vector"], d["cwe"], d["references"]
-                    row.published = datetime.fromisoformat(d["published"]).replace(tzinfo=timezone.utc) if d.get("published") else None
+                    row.published = datetime.fromisoformat(d["published"]).replace(tzinfo=UTC) if d.get("published") else None
             elif key == "cisa_kev":
                 row.known_exploited = cve_id in a.catalog()
             elif key == "epss":
@@ -167,7 +167,7 @@ def sync(db: Session, key: str, hours: int = 24) -> dict:
     if not row.enabled:
         raise ConnectorError("connector is disabled or not configured")
     since = (row.last_sync or utcnow() - timedelta(hours=hours))
-    since = since if since.tzinfo else since.replace(tzinfo=timezone.utc)
+    since = since if since.tzinfo else since.replace(tzinfo=UTC)
     cfg, sec = row.config, secrets_of(row)
     stats = {"alerts": 0, "events": 0, "indicators": 0}
     from onx.soc.normalize import parse_ts

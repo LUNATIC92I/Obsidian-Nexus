@@ -29,6 +29,7 @@ x-api-env: &api-env
   ONX_CORS_ORIGINS: ${ONX_PUBLIC_URL:-https://localhost}
   ONX_BOOTSTRAP_ADMIN_PASSWORD: ${ONX_BOOTSTRAP_ADMIN_PASSWORD:-}
   ONX_LOAD_DEMO_DATA: ${ONX_LOAD_DEMO_DATA:-false}
+  ONX_AUTO_MIGRATE: ${ONX_AUTO_MIGRATE:-true}
 
 services:
   postgres:

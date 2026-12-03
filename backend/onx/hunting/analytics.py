@@ -9,6 +9,7 @@ import re
 import statistics
 from collections import defaultdict
 from collections.abc import Callable
+from itertools import pairwise
 
 from onx.intelligence.ioc import shannon_entropy
 
@@ -129,7 +130,7 @@ def _service(evs):
     out = []
     for e in evs:
         a, c = e.get("action") or "", _cmd(e)
-        if "7045" in a or "4697" in a or ("sc.exe" == _proc(e) and " create " in c) or "new-service" in c:
+        if "7045" in a or "4697" in a or (_proc(e) == "sc.exe" and " create " in c) or "new-service" in c:
             susp = any(k in c for k in ["\\temp\\", "\\appdata\\", "powershell", "cmd /c", "%comspec%"])
             out.append(_f("persistence_service", e, 75 if susp else 45, "Service installed" + (" from suspicious path/command" if susp else ""),
                           "fact" if susp else "hypothesis"))
@@ -177,7 +178,7 @@ def _recon(evs):
         if any(k in c for k in cmds):
             by_host[e.get("host") or "?"].append(e)
     out = []
-    for host, items in by_host.items():
+    for items in by_host.values():
         items.sort(key=lambda x: x["ts"])
         for i, s in enumerate(items):
             win = [x for x in items[i:] if (x["ts"] - s["ts"]).total_seconds() <= 600]
@@ -246,7 +247,7 @@ def _beacon(evs, min_conns: int = 8, max_cv: float = 0.15):
         if len(items) < min_conns:
             continue
         items.sort(key=lambda x: x["ts"])
-        deltas = [(b["ts"] - a["ts"]).total_seconds() for a, b in zip(items, items[1:]) if (b["ts"] - a["ts"]).total_seconds() > 0]
+        deltas = [(b["ts"] - a["ts"]).total_seconds() for a, b in pairwise(items) if (b["ts"] - a["ts"]).total_seconds() > 0]
         if len(deltas) < min_conns - 1:
             continue
         mean = statistics.mean(deltas)

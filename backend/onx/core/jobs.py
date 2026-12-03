@@ -69,7 +69,7 @@ def run_job(job_id: int) -> None:
         try:
             result = HANDLERS[job.kind](dict(job.payload)) or {}
             job.status, job.result = "succeeded", result
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("job %s failed", job_id)
             job.status, job.error = "failed", f"{exc}\n{traceback.format_exc(limit=5)}"
         job.finished_at = utcnow()

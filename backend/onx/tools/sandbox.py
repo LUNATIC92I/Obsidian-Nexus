@@ -48,11 +48,16 @@ def run(tool: Tool, argv: list[str], timeout: int | None = None) -> ExecResult:
             if shutil.which("docker") is None:
                 raise RuntimeError("docker CLI not available for sandboxed execution")
             cmd = ["docker", "run", "--rm", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
-                   "--tmpfs", "/tmp:rw,size=64m", "--memory", "768m", "--cpus", "1.0", "--pids-limit", "256",
+                   "--tmpfs", "/tmp:rw,size=64m",  # noqa: S108 - tmpfs inside the tool container, not a host path
+                   "--memory", tool.memory, "--cpus", "1.0", "--pids-limit", "256",
                    "--label", "onx.sandbox=1"]
             if s.sandbox_network:  # e.g. a network that only reaches the lab or scan segment
                 cmd += ["--network", s.sandbox_network]
+            for path in tool.writable_paths:
+                cmd += ["--tmpfs", f"{path}:rw,size=512m,mode=1777"]
             if tool.needs_output_dir:
+                # the tool image runs as its own user: let it write its report into this run's private directory
+                workdir.chmod(0o777)  # per-run directory, removed after the run
                 cmd += ["-v", f"{workdir}:/zap/wrk:rw"]
             # images whose entrypoint is the tool itself receive the arguments only
             cmd += [tool.image, *(argv[1:] if tool.key not in {"zap_baseline"} else argv)]

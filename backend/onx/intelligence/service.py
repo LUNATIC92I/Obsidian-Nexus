@@ -1,7 +1,7 @@
 """Indicator lifecycle: upsert, history, expiry, correlation with events, enrichment."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -17,7 +17,7 @@ EVENT_FIELDS_BY_TYPE = {
 
 
 def _aware(d: datetime | None) -> datetime | None:
-    return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d if d is None or d.tzinfo else d.replace(tzinfo=UTC)
 
 
 def upsert(db: Session, items: list[dict], source: str, default_ttl_days: int = 365, tlp: str = "amber",
@@ -187,12 +187,12 @@ def search(db: Session, q: str | None = None, ioc_type: str | None = None, statu
 
 def trends(db: Session, days: int = 30) -> dict:
     since = utcnow() - timedelta(days=days)
-    rows = db.execute(select(Indicator.created_at, Indicator.ioc_type, Indicator.severity, Indicator.threat_actor,
+    rows = db.execute(select(Indicator.created_at, Indicator.ioc_type, Indicator.threat_actor,
                              Indicator.malware_family).where(Indicator.created_at >= since)).all()
     per_day: dict[str, dict[str, int]] = {}
     actors: dict[str, int] = {}
     families: dict[str, int] = {}
-    for created, typ, sev, actor, fam in rows:
+    for created, typ, actor, fam in rows:
         day = created.date().isoformat()
         per_day.setdefault(day, {}).setdefault(typ, 0)
         per_day[day][typ] += 1

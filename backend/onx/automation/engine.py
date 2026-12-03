@@ -130,7 +130,7 @@ def advance(db: Session, run_id: int, from_node: str | None = None) -> WorkflowR
                 ctx[nid] = json.loads(json.dumps(result, default=str))
                 log.append({"ts": utcnow().isoformat(), "node": nid, "type": t, "action": data["action"], "ok": True})
                 queue.extend(_next(graph, nid))
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 db.rollback()
                 run = db.get(WorkflowRun, run_id)
                 log.append({"ts": utcnow().isoformat(), "node": nid, "type": t, "action": data["action"], "ok": False, "error": str(e)[:500]})

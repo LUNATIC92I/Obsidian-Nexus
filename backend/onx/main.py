@@ -21,8 +21,9 @@ from onx.config import get_settings
 from onx.core import audit
 from onx.core.events import hub
 from onx.core.ratelimit import limiter
+from onx.core.rbac import permissions_for
 from onx.core.security import hash_password
-from onx.db import SessionLocal, create_all
+from onx.db import SessionLocal, migrate
 from onx.models import User
 
 log = logging.getLogger("onx")
@@ -30,7 +31,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 
 def bootstrap() -> None:
-    create_all()
+    migrate()
     s = get_settings()
     with SessionLocal() as db:
         if db.execute(select(User).limit(1)).first() is None:
@@ -57,7 +58,7 @@ def _scheduler(stop: threading.Event) -> None:
     while not stop.wait(30):
         try:
             HANDLERS["maintenance"]({})
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("maintenance cycle failed")
 
 
@@ -65,11 +66,13 @@ def _scheduler(stop: threading.Event) -> None:
 async def lifespan(app: FastAPI):
     hub.bind_loop(asyncio.get_running_loop())
     bootstrap()
+    hub.start_relay()  # events published by workers (through Redis) reach this process's WebSocket clients
     stop = threading.Event()
     if get_settings().env != "test":
         threading.Thread(target=_scheduler, args=(stop,), daemon=True, name="onx-scheduler").start()
     yield
     stop.set()
+    hub.stop_relay()
 
 
 app = FastAPI(title="OBSIDIAN NEXUS API", version=__version__, lifespan=lifespan,
@@ -113,10 +116,14 @@ async def websocket(ws: WebSocket):
         msg = await asyncio.wait_for(ws.receive_json(), timeout=10)
         with SessionLocal() as db:
             user, _ = resolve_token(db, str(msg.get("token", "")))
-    except Exception:  # noqa: BLE001
+            perms = permissions_for(user.role, user.extra_permissions)
+    except Exception:
         await ws.close(code=4401)
         return
-    q = hub.subscribe()
+    if user.must_change_password:
+        await ws.close(code=4403, reason="password change required")
+        return
+    q = hub.subscribe(perms)  # only topics these permissions allow
     await ws.send_json({"topic": "system", "data": {"connected": True, "user": user.username}})
     try:
         while True:

@@ -1,8 +1,9 @@
 """End-to-end API tests against a real (SQLite) database, synchronous job execution."""
 import json
+from datetime import UTC
 
 from onx.core.security import totp_now
-from tests.conftest import USER_PW, login
+from tests.conftest import ADMIN_PW, USER_PW
 
 
 def test_health_and_auth_required(client):
@@ -35,8 +36,8 @@ def test_mfa_flow(client, make_user):
     assert ok.status_code == 200 and client.get("/api/auth/me", headers={"Authorization": f"Bearer {ok.json()['access_token']}"}).json()["mfa_enabled"]
 
 
-def test_refresh_rotation_and_logout(client):
-    r = client.post("/api/auth/login", json={"username": "admin", "password": "Adm1n!Passw0rd-Lab"}).json()
+def test_refresh_rotation_and_logout(client, admin):
+    r = client.post("/api/auth/login", json={"username": "admin", "password": ADMIN_PW}).json()
     r2 = client.post("/api/auth/refresh", json={"refresh_token": r["refresh_token"]})
     assert r2.status_code == 200
     assert client.post("/api/auth/refresh", json={"refresh_token": r["refresh_token"]}).status_code == 401  # old token rotated
@@ -60,13 +61,13 @@ def test_intel_lifecycle(client, admin):
     assert r.json()["created"] == 1
     client.post("/api/events/ingest?fmt=onx", headers=admin, content=json.dumps([
         {"ts": "2026-12-01T10:00:00Z", "source": "dns", "category": "dns", "host": "ws-99", "domain": "sub.beacon.example"}]))
-    from datetime import datetime, timezone
-    days = (datetime.now(timezone.utc) - datetime(2026, 12, 1, tzinfo=timezone.utc)).days + 2
+    from datetime import datetime
+    days = (datetime.now(UTC) - datetime(2026, 12, 1, tzinfo=UTC)).days + 2
     corr = client.post(f"/api/intel/correlate?days={days}", headers=admin).json()
     assert corr["new_sightings"] >= 1 and corr["alerts_created"] >= 1
     ind = client.get("/api/intel/indicators?q=beacon.example", headers=admin).json()[0]
     detail = client.get(f"/api/intel/indicators/{ind['id']}", headers=admin).json()
-    assert detail["sightings"] and "dns" in detail["kql"] or "network_domain_url" in detail["kql"]
+    assert (detail["sightings"] and "dns" in detail["kql"]) or "network_domain_url" in detail["kql"]
     exp = client.get("/api/intel/export?fmt=stix", headers=admin)
     assert exp.status_code == 200 and json.loads(exp.content)["type"] == "bundle"
     an = client.post("/api/intel/analyze", headers=admin, json={"value": "beacon.example"}).json()
@@ -162,7 +163,7 @@ def test_mission_supervised_flow(client, admin, make_user):
     client.post(f"/api/missions/{r['id']}/action", headers=admin, json={"action": "start"})
     m = client.get(f"/api/missions/{r['id']}", headers=admin).json()
     assert m["status"] == "awaiting_approval"
-    ap = [a for a in client.get("/api/approvals", headers=admin).json() if a["kind"] == "mission_task"][0]
+    ap = next(a for a in client.get("/api/approvals", headers=admin).json() if a["kind"] == "mission_task")
     assert client.post(f"/api/approvals/{ap['id']}/decision", headers=admin, json={"approve": True}).status_code == 403
     mgr = make_user("manager2", "soc_manager")
     assert client.post(f"/api/approvals/{ap['id']}/decision", headers=mgr, json={"approve": True}).status_code == 200
@@ -235,9 +236,10 @@ def test_integrations_state_is_explicit(client, admin):
 
 def test_audit_chain_valid_and_tamper_detected(client, admin):
     assert client.get("/api/audit/verify", headers=admin).json()["valid"]
+    from sqlalchemy.exc import DBAPIError
+
     from onx.db import SessionLocal
     from onx.models import AuditLog
-    from sqlalchemy.exc import DBAPIError
     with SessionLocal() as db:
         e = db.get(AuditLog, 2)
         original = e.action

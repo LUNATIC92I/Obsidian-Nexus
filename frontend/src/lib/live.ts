@@ -29,10 +29,11 @@ function connect() {
       subs.forEach((s) => s(m))
     } catch { /* ignore */ }
   }
-  sock.onclose = () => {
+  sock.onclose = (ev) => {
     ws = null
     setState('offline')
-    if (session.get()) setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++))
+    // 4403: password change required; the console reconnects through live.start() once it is done
+    if (session.get() && ev.code !== 4403) setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++))
   }
 }
 

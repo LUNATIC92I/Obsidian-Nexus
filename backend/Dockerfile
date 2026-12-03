@@ -7,6 +7,7 @@ WORKDIR /app
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY requirements.txt .
 RUN pip install -r requirements.txt boto3 && pip install "uvicorn[standard]"
+COPY alembic.ini ./
 COPY onx ./onx
 RUN useradd --system --uid 10001 --home /app onx && mkdir -p /app/data && chown -R onx /app/data
 USER onx

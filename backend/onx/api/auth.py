@@ -13,8 +13,19 @@ from onx.api.deps import Principal, client_ip, current
 from onx.config import get_settings
 from onx.core import audit
 from onx.core.ratelimit import limiter
-from onx.core.security import (create_access_token, create_mfa_challenge_token, decode_token, hash_password, new_refresh_token,
-                               new_totp_secret, password_policy_errors, sha256_hex, totp_uri, verify_password, verify_totp)
+from onx.core.security import (
+    create_access_token,
+    create_mfa_challenge_token,
+    decode_token,
+    hash_password,
+    new_refresh_token,
+    new_totp_secret,
+    password_policy_errors,
+    sha256_hex,
+    totp_uri,
+    verify_password,
+    verify_totp,
+)
 from onx.db import get_db
 from onx.models import User, UserSession, utcnow
 
@@ -175,6 +186,8 @@ def mfa_disable(body: CodeIn, p: Principal = Depends(current), db: Session = Dep
 def change_password(body: PasswordIn, p: Principal = Depends(current), db: Session = Depends(get_db)):
     if not verify_password(body.current_password, p.user.password_hash):
         raise HTTPException(400, "current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(422, "the new password must differ from the current one")
     errs = password_policy_errors(body.new_password)
     if errs:
         raise HTTPException(422, "password policy: " + "; ".join(errs))

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -11,7 +11,7 @@ from onx.pentest.parsers import parse_nmap_xml, parse_nuclei_jsonl
 from onx.pentest.planner import attack_surface, build_ptt, next_actions
 from onx.vulnerability.cvss import base_score, severity
 
-NOW = datetime(2026, 6, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 6, 1, tzinfo=UTC)
 
 
 def test_password_and_totp():

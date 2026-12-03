@@ -6,7 +6,7 @@ import math
 import re
 import struct
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from onx.intelligence.ioc import extract
 
@@ -85,13 +85,13 @@ def parse_pe(data: bytes) -> dict | None:
         for i in range(min(nsec, 64)):
             o = sec_off + i * 40
             name = data[o:o + 8].rstrip(b"\x00").decode("ascii", "replace")
-            vsize, vaddr, rsize, rptr = struct.unpack_from("<IIII", data, o + 8)
+            vsize, _vaddr, rsize, rptr = struct.unpack_from("<IIII", data, o + 8)
             sflags = struct.unpack_from("<I", data, o + 36)[0]
             body = data[rptr:rptr + rsize]
             sections.append({"name": name, "virtual_size": vsize, "raw_size": rsize, "entropy": entropy(body),
                              "executable": bool(sflags & 0x20000000), "writable": bool(sflags & 0x80000000)})
         return {"machine": {0x14C: "x86", 0x8664: "x64", 0xAA64: "arm64"}.get(machine, hex(machine)),
-                "compile_time": datetime.fromtimestamp(ts, tz=timezone.utc).isoformat() if ts else None,
+                "compile_time": datetime.fromtimestamp(ts, tz=UTC).isoformat() if ts else None,
                 "is_dll": bool(chars & 0x2000), "pe32_plus": magic == 0x20B, "sections": sections,
                 "packed_suspect": any(s["entropy"] > 7.2 for s in sections) or any(s["name"].upper().startswith("UPX") for s in sections),
                 "wx_sections": [s["name"] for s in sections if s["executable"] and s["writable"]]}

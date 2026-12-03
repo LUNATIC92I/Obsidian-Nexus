@@ -14,6 +14,7 @@ from onx.db import get_db
 from onx.models import User, UserSession, utcnow
 
 bearer = HTTPBearer(auto_error=False)
+PASSWORD_CHANGE_REQUIRED = "password change required"  # noqa: S105 - message, not a secret
 
 
 @dataclass
@@ -61,6 +62,9 @@ def current(request: Request, creds: HTTPAuthorizationCredentials | None = Depen
 
 def require(perm: str):
     def dep(p: Principal = Depends(current), db: Session = Depends(get_db)) -> Principal:
+        # Only the /auth endpoints (me, password, MFA, sessions, logout) work until a forced password change is done.
+        if p.user.must_change_password:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, PASSWORD_CHANGE_REQUIRED)
         if not has_permission(p.permissions, perm):
             audit.record(db, p.name, "access.denied", perm, "denied", ip=p.ip)
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"missing permission {perm}")

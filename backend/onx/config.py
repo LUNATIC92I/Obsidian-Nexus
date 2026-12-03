@@ -47,6 +47,7 @@ class Settings:
     login_rate_limit_per_minute: int = field(default_factory=lambda: int(_env("LOGIN_RATE_LIMIT", "10")))
     bootstrap_admin_password: str | None = field(default_factory=lambda: _env("BOOTSTRAP_ADMIN_PASSWORD"))
     secrets_key: str | None = field(default_factory=lambda: _env("SECRETS_KEY"))  # Fernet key for connector secrets
+    auto_migrate: bool = field(default_factory=lambda: _bool("AUTO_MIGRATE", True))  # apply schema migrations at API start
     load_demo_data: bool = field(default_factory=lambda: _bool("LOAD_DEMO_DATA", False))
 
     def __post_init__(self) -> None:

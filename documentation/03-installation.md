@@ -123,6 +123,21 @@ or put it behind an internal address.
 Mount a MaxMind `GeoLite2-City.mmdb` file into the api container, set `ONX_GEOIP_DB`, and install
 `geoip2` in the image. Without it, the threat map shows only events that carry coordinates.
 
+### Database schema and upgrades
+
+The schema is managed with Alembic migrations (`backend/onx/migrations`). The API applies pending
+migrations at start, under a PostgreSQL advisory lock so that several replicas can start together. A
+database created by an earlier version without migration history is recognised and stamped at the
+baseline revision. To run migrations as a separate step instead, set `ONX_AUTO_MIGRATE=false` (the
+API then refuses to start on an outdated schema) and run:
+
+```sh
+docker compose run --rm api alembic upgrade head
+```
+
+After changing a model, create a revision with `alembic revision --autogenerate -m "..."` in
+`backend/`; a test fails when models and migrations differ.
+
 ### Backups
 
 * PostgreSQL: `docker compose exec postgres pg_dump -U onx onx > onx.sql`

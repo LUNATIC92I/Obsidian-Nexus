@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 SYSMON_CATEGORY = {1: "process", 3: "network", 7: "image_load", 8: "process", 10: "process", 11: "file", 12: "registry",
@@ -18,28 +18,28 @@ WINSEC_CATEGORY = {4624: "logon", 4625: "logon", 4634: "logon", 4648: "logon", 4
                    4768: "kerberos", 4769: "kerberos", 4776: "logon", 7045: "service", 1102: "audit", 4104: "powershell"}
 _CEF = re.compile(r"CEF:(\d+)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(.*)$")
 _CEF_KV = re.compile(r"(\w+)=((?:[^=\\]|\\.)*?)(?=\s+\w+=|$)")
-_SEV_CEF = {range(0, 4): "low", range(4, 7): "medium", range(7, 9): "high", range(9, 11): "critical"}
+_SEV_CEF = {range(4): "low", range(4, 7): "medium", range(7, 9): "high", range(9, 11): "critical"}
 
 
 def parse_ts(v: Any) -> datetime:
     if isinstance(v, datetime):
-        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+        return v if v.tzinfo else v.replace(tzinfo=UTC)
     if isinstance(v, (int, float)):
-        return datetime.fromtimestamp(v / 1000 if v > 1e11 else v, tz=timezone.utc)
+        return datetime.fromtimestamp(v / 1000 if v > 1e11 else v, tz=UTC)
     if isinstance(v, str) and v:
         s = v.strip().replace("Z", "+00:00")
         s = re.sub(r"(\.\d{6})\d+", r"\1", s)  # trim >6 fractional digits
         try:
             d = datetime.fromisoformat(s)
-            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+            return d if d.tzinfo else d.replace(tzinfo=UTC)
         except ValueError:
             pass
         for fmt in ("%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M:%S", "%b %d %Y %H:%M:%S"):
             try:
-                return datetime.strptime(v, fmt).replace(tzinfo=timezone.utc)
+                return datetime.strptime(v, fmt).replace(tzinfo=UTC)
             except ValueError:
                 continue
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _first(d: dict, *keys: str) -> Any:
@@ -72,7 +72,7 @@ def detect_format(rec: dict) -> str:
         return "sentinel"
     if "eventSource" in rec and "eventName" in rec:
         return "cloudtrail"
-    if "id.orig_h" in rec or "uid" in rec and "ts" in rec:
+    if "id.orig_h" in rec or ("uid" in rec and "ts" in rec):
         return "zeek"
     return "onx"
 
@@ -224,7 +224,7 @@ def parse_payload(body: str | bytes, fmt: str | None = None) -> list[dict]:
     text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
     text = text.strip()
     records: list[dict] = []
-    if fmt == "cef" or (text.startswith("CEF:") or "CEF:0|" in text[:300]) and not text.startswith(("[", "{")):
+    if fmt == "cef" or ((text.startswith("CEF:") or "CEF:0|" in text[:300]) and not text.startswith(("[", "{"))):
         for line in text.splitlines():
             ev = parse_cef(line)
             if ev:

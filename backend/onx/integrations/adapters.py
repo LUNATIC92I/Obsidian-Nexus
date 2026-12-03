@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime
 
 from onx.integrations.base import Adapter, ConnectorError, Field, azure_token, http
 
@@ -173,7 +172,7 @@ class Sentinel(Adapter):
                  json={"query": q, "timespan": c.get("timespan", "P1D")}).json()
         t = d["tables"][0]
         cols = [x["name"] for x in t["columns"]]
-        return [dict(zip(cols, row)) for row in t["rows"]]
+        return [dict(zip(cols, row, strict=False)) for row in t["rows"]]
 
     def pull_alerts(self, c, s, since):
         rows = self.query(c, s, f"SecurityAlert | where TimeGenerated > datetime({since.strftime('%Y-%m-%dT%H:%M:%SZ')}) | take 500")
@@ -336,9 +335,9 @@ class Mimecast(Adapter):
         d = http("POST", "https://api.services.mimecast.com/api/ttp/url/get-logs", headers={"Authorization": f"Bearer {tok}"},
                  json={"data": [{"from": since.strftime("%Y-%m-%dT%H:%M:%S+0000"), "scanResult": "malicious"}]}).json()
         logs = (d.get("data") or [{}])[0].get("clickLogs", [])
-        return [{"external_id": f"mimecast:{l.get('date')}:{l.get('userEmailAddress')}", "title": "Malicious URL click (Mimecast TTP)",
-                 "severity": "high", "user": l.get("userEmailAddress"), "ts": l.get("date"), "description": l.get("url", ""), "techniques": ["T1566.002"]}
-                for l in logs]
+        return [{"external_id": f"mimecast:{log.get('date')}:{log.get('userEmailAddress')}", "title": "Malicious URL click (Mimecast TTP)",
+                 "severity": "high", "user": log.get("userEmailAddress"), "ts": log.get("date"), "description": log.get("url", ""), "techniques": ["T1566.002"]}
+                for log in logs]
 
 
 class CiscoFMC(Adapter):

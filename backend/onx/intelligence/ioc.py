@@ -113,9 +113,8 @@ def extract(text: str) -> list[dict]:
                 continue
             if ntyp != typ:
                 continue
-            if typ == "domain":
-                if any(val == e.split("@")[-1] for (k, e) in found if k == "email"):
-                    continue
+            if typ == "domain" and any(val == e.split("@")[-1] for (k, e) in found if k == "email"):
+                continue  # domain part of an e-mail address already extracted
             found[(ntyp, val)] = {"type": ntyp, "value": val}
     # remove hashes contained in longer hashes
     vals = {v["value"] for v in found.values() if v["type"] in {"sha256", "sha1"}}
@@ -158,7 +157,7 @@ def analyze_domain(value: str) -> dict:
     return {"tld": tld, "registered_label": sld, "subdomain_depth": max(len(labels) - 2, 0),
             "entropy": round(ent, 3), "vowel_ratio": round(vowels, 3), "digit_ratio": round(digits, 3),
             "suspicious_tld": tld in SUSPICIOUS_TLDS, "dga_likelihood": min(dga_score, 100),
-            "punycode": any(l.startswith("xn--") for l in labels)}
+            "punycode": any(label.startswith("xn--") for label in labels)}
 
 
 def analyze_url(value: str) -> dict:
@@ -198,7 +197,7 @@ def risk_score(ioc_type: str, value: str, confidence: int, sources: list, enrich
         score += local.get("domain", {}).get("dga_likelihood", 0) * 0.1
     elif ioc_type in {"ipv4", "ipv6"} and not local.get("routable", True):
         score *= 0.3  # internal address: weak as external IOC
-    for provider, verdict in enrichment.items():
+    for verdict in enrichment.values():
         if isinstance(verdict, dict) and "malicious_score" in verdict:
             score += verdict["malicious_score"] * 0.25
     score += min(sightings or 0, 10) * 2

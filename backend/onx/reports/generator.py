@@ -8,8 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from onx.core import audit
-from onx.models import (AgentRun, Alert, Case, Engagement, Evidence, Hunt, Incident, Indicator, IndicatorSighting, Report,
-                        SecurityEvent, Vulnerability, utcnow)
+from onx.models import AgentRun, Alert, Case, Engagement, Evidence, Hunt, Incident, Indicator, IndicatorSighting, Report, Vulnerability, utcnow
 
 REPORT_TYPES = {
     "soc_daily": "SOC Daily Report", "threat_hunting": "Threat Hunting Report", "threat_intel": "Threat Intelligence Report",

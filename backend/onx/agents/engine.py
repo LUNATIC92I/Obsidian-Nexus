@@ -71,7 +71,7 @@ class AgentContext:
         prompt = f"{title}\n\nStructured results (JSON):\n{json.dumps(payload, default=str)[:12000]}"
         try:
             c = provider.complete(SYSTEM_PROMPT, prompt, max_tokens)
-        except (LLMError, Exception) as e:  # noqa: BLE001
+        except (LLMError, Exception) as e:
             self.step("llm_error", f"model call failed: {e}")
             return None
         self.tokens_used += c.tokens
@@ -139,7 +139,7 @@ def run_agent(db: Session, agent_key: str, action_name: str, params: dict, launc
         ctx.step("done", "completed")
     except AgentDenied as e:
         run.status, run.error = "denied", str(e)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         db.rollback()
         run = db.get(AgentRun, run.id)
         run.status, run.error = "failed", f"{type(e).__name__}: {e}"
@@ -329,6 +329,7 @@ def _vprio(ctx: AgentContext, p: dict) -> dict:
 def _net(ctx: AgentContext, p: dict) -> dict:
     ctx.require("network:read")
     import ipaddress
+
     from onx.hunting.analytics import run
     evs = [e for e in _events(ctx.db, int(p.get("days", 7))) if e["category"] in {"network", "dns"}]
     talkers = Counter(e.get("host") or e.get("src_ip") for e in evs)
@@ -403,6 +404,7 @@ def _cloud(ctx: AgentContext, p: dict) -> dict:
 def _ftimeline(ctx: AgentContext, p: dict) -> dict:
     ctx.require("forensics:read")
     from datetime import datetime
+
     from onx.soc.service import entity_events, timeline
     since = datetime.fromisoformat(p["since"]) if p.get("since") else utcnow() - timedelta(days=int(p.get("days", 3)))
     evs = entity_events(ctx.db, p.get("entity_type", "host"), p["value"], since, None)

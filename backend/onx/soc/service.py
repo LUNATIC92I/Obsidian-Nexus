@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import statistics
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from onx.core.events import hub
-from onx.models import (AgentRun, Alert, Asset, Connector, Incident, Indicator, SecurityEvent, Vulnerability, utcnow)
+from onx.models import AgentRun, Alert, Asset, Connector, Incident, Indicator, SecurityEvent, Vulnerability, utcnow
 from onx.soc import eventstore
 
 EVENT_COLUMNS = ["ts", "source", "category", "action", "host", "user", "src_ip", "dst_ip", "dst_port", "domain", "url",
@@ -190,7 +190,7 @@ def dashboard(db: Session) -> dict:
     vulns = db.scalar(select(func.count()).select_from(Vulnerability).where(Vulnerability.status.in_(["open", "in_remediation"]))) or 0
 
     def _aw(d):
-        return d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+        return d if d is None or d.tzinfo else d.replace(tzinfo=UTC)
     incs = db.execute(select(Incident).where(Incident.detected_at >= now - timedelta(days=90))).scalars().all()
     mttd = [(_aw(i.detected_at) - _aw(i.first_activity_at)).total_seconds() / 60 for i in incs if i.first_activity_at]
     mttr = [((_aw(i.resolved_at) or _aw(i.contained_at)) - _aw(i.detected_at)).total_seconds() / 60 for i in incs if i.resolved_at or i.contained_at]
@@ -227,7 +227,7 @@ def purge_events(db: Session, force: bool = False) -> int:
     from onx.core.control import get_setting, put_setting
     days = int(get_setting(db, "retention", {"events_days": 90}).get("events_days", 90))
     last = get_setting(db, "retention.last_run", {}).get("ts")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if not force and last and (now - datetime.fromisoformat(last)).total_seconds() < 3600:
         return 0
     cutoff = (now - timedelta(days=max(days, 1))).replace(tzinfo=None)

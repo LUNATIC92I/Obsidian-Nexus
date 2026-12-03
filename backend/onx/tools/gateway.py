@@ -94,6 +94,16 @@ def request_execution(db: Session, actor: Actor, tool_key: str, params: dict, en
     return exe
 
 
+def run_succeeded(tool, res, parsed: dict) -> bool:
+    """A run succeeds only when the tool exited normally and its result could be read: a crash, a missing report or
+    unparseable output is a failure, never an empty success."""
+    if res.exit_code not in tool.ok_exit_codes:
+        return False
+    if parsed.get("parse_error"):
+        return False
+    return not (tool.needs_output_dir and "report.json" not in res.artifacts)
+
+
 def on_approval(db: Session, execution_id: int, approved: bool) -> None:
     exe = db.get(ToolExecution, execution_id)
     if exe is None or exe.status != "awaiting_approval":
@@ -133,14 +143,14 @@ def execute(db: Session, execution_id: int) -> ToolExecution:
     try:
         res = sandbox.run(tool, exe.argv)
         exe.exit_code, exe.stdout, exe.stderr, exe.sandbox = res.exit_code, res.stdout, res.stderr, res.sandbox
-        output = res.artifacts.get("report.json", res.stdout)
+        output = res.artifacts.get("report.json", "" if tool.needs_output_dir else res.stdout)
         if tool.parser and tool.parser in PARSERS and output.strip():
             try:
                 exe.parsed = PARSERS[tool.parser](output)
-            except Exception as pe:  # noqa: BLE001
+            except Exception as pe:  # recorded; the run is marked failed
                 exe.parsed = {"parse_error": str(pe)}
-        exe.status = "succeeded" if res.exit_code in (0, 1) and exe.tool != "nmap" or res.exit_code == 0 else "failed"
-    except Exception as e:  # noqa: BLE001
+        exe.status = "succeeded" if run_succeeded(tool, res, exe.parsed) else "failed"
+    except Exception as e:
         exe.status, exe.stderr = "failed", str(e)
     exe.finished_at = utcnow()
     db.commit()

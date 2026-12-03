@@ -1,11 +1,14 @@
 """Sliding-window rate limiter. Uses Redis when configured, memory otherwise."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections import defaultdict, deque
 
 from onx.config import get_settings
+
+log = logging.getLogger("onx.ratelimit")
 
 
 class RateLimiter:
@@ -19,7 +22,7 @@ class RateLimiter:
                 import redis
                 self._redis = redis.Redis.from_url(url, socket_timeout=0.5)
                 self._redis.ping()
-            except Exception:  # noqa: BLE001 - fall back to memory
+            except Exception:
                 self._redis = None
 
     def hit(self, key: str, limit: int, window: int = 60) -> bool:
@@ -32,8 +35,8 @@ class RateLimiter:
                 if n == 1:
                     self._redis.expire(rk, window + 1)
                 return n <= limit
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:
+                log.warning("rate limiter: Redis error (%s), using local counters", exc)
         with self._lock:
             q = self._mem[key]
             while q and q[0] <= now - window:

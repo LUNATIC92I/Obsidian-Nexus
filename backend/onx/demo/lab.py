@@ -6,9 +6,9 @@ from technique labels. Benign events (labels=[]) measure false positives.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-BASE = datetime(2026, 1, 15, 9, 0, tzinfo=timezone.utc)
+BASE = datetime(2026, 1, 15, 9, 0, tzinfo=UTC)
 
 
 def _e(i: int, minutes: int, labels: list[str], expect: tuple[str, ...] = (), **kw) -> dict:
@@ -73,8 +73,8 @@ def lab_events_for_rule(rule) -> tuple[list[dict], list[str]]:
     techniques = {t.upper() for t in (rule.mitre_techniques or [])}
 
     def labels(e: dict) -> set[str]:
-        ls = {l.upper() for l in e["labels"]}
-        return ls | {l.split(".")[0] for l in ls}
+        ls = {lab.upper() for lab in e["labels"]}
+        return ls | {lab.split(".")[0] for lab in ls}
 
     expected = [e["id"] for e in LAB_EVENTS if techniques and techniques <= labels(e)]
     if not expected and techniques:

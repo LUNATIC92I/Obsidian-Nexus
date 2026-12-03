@@ -62,7 +62,7 @@ class S3Storage:
         try:
             self.client.head_object(Bucket=self.bucket, Key=_check_key(key))
             return True
-        except Exception:  # noqa: BLE001
+        except Exception:
             return False
 
 

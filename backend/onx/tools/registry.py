@@ -6,8 +6,9 @@ straight to the sandbox. Targets are validated against the engagement scope befo
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 _PORTS = re.compile(r"^(\d{1,5}(-\d{1,5})?)(,\d{1,5}(-\d{1,5})?)*$")
 _TAGS = re.compile(r"^[a-z0-9_,-]{1,200}$")
@@ -44,6 +45,9 @@ class Tool:
     version_args: list[str] = field(default_factory=lambda: ["-version"])
     homepage: str = ""
     needs_output_dir: bool = False
+    ok_exit_codes: tuple[int, ...] = (0,)  # exit codes meaning "ran and produced its result"
+    writable_paths: tuple[str, ...] = ()  # tmpfs mounts for tools that write state under a read-only root
+    memory: str = "768m"
 
     def schema(self) -> dict:
         return {"key": self.key, "name": self.name, "category": self.category, "description": self.description,
@@ -165,7 +169,8 @@ TOOLS: dict[str, Tool] = {t.key: t for t in [
     Tool("zap_baseline", "OWASP ZAP baseline", "web", "Passive ZAP baseline scan (spider + passive rules, no active attacks).",
          "zap-baseline.py", "ghcr.io/zaproxy/zaproxy:stable", "medium",
          [Param("target", "target", True), Param("minutes", "int", default=2, min=1, max=30)], _zap, "zap", ["-h"],
-         "https://www.zaproxy.org/docs/docker/baseline-scan/", needs_output_dir=True),
+         "https://www.zaproxy.org/docs/docker/baseline-scan/", needs_output_dir=True,
+         ok_exit_codes=(0, 1, 2), writable_paths=("/home/zap",), memory="2g"),  # zap: 1 = FAIL alerts, 2 = WARN alerts
     Tool("sslscan", "sslscan", "validation", "TLS configuration assessment.", "sslscan", "shamelesscookie/sslscan:latest", "low",
          [Param("target", "target", True)], _sslscan, None, ["--version"], "https://github.com/rbsec/sslscan"),
 ]}

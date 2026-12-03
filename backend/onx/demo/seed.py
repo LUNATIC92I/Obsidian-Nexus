@@ -23,12 +23,12 @@ DEMO_GEO = [("RU", 55.75, 37.62), ("CN", 39.90, 116.40), ("KP", 39.03, 125.75), 
 def seed(db: Session, rng_seed: int = 7) -> dict:
     if db.scalar(select(func.count()).select_from(SecurityEvent).where(SecurityEvent.is_demo.is_(True))):
         return {"skipped": "demo data already present"}
-    rnd = random.Random(rng_seed)
+    rnd = random.Random(rng_seed)  # noqa: S311 - reproducible demo data, not security relevant
     now = utcnow().replace(microsecond=0)
     start = now - timedelta(hours=30)
 
     # assets
-    hosts = [("ws-0%d" % i, f"10.10.1.{10 + i}", "Windows 11", 2) for i in range(1, 9)] + \
+    hosts = [(f"ws-0{i}", f"10.10.1.{10 + i}", "Windows 11", 2) for i in range(1, 9)] + \
             [("srv-file01", "10.10.2.10", "Windows Server 2022", 4), ("srv-sql01", "10.10.2.20", "Windows Server 2019", 5),
              ("dc-01", "10.10.0.5", "Windows Server 2022", 5), ("web-01", "10.10.3.10", "Ubuntu 22.04", 4)]
     for name, ip, os_, crit in hosts:
@@ -50,7 +50,7 @@ def seed(db: Session, rng_seed: int = 7) -> dict:
             {"type": "sha256", "value": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "confidence": 90,
              "malware_family": "DemoLoader", "tags": ["demo"], "description": "DEMO: loader hash (sha256 of 'test')"},
             {"type": "md5", "value": "098f6bcd4621d373cade4e832627b4f6", "confidence": 50, "tags": ["demo"], "description": "DEMO hash"}]
-    for i, (cc, lat, lon) in enumerate(DEMO_GEO):
+    for i, (cc, _lat, _lon) in enumerate(DEMO_GEO):
         net = ["192.0.2", "198.51.100", "203.0.113"][i % 3]
         iocs.append({"type": "ipv4", "value": f"{net}.{20 + i}", "confidence": 55 + (i * 3) % 40, "tags": ["demo", "scanner" if i % 2 else "c2"],
                      "threat_actor": "DEMO-ACTOR-1" if i < 3 else "", "description": f"DEMO infrastructure ({cc})"})

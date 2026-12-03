@@ -6,7 +6,7 @@ import io
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from onx.intelligence.ioc import extract, normalize
 
@@ -86,7 +86,7 @@ def export_stix(indicators: list) -> dict:
     """indicators: ORM Indicator objects."""
     rev = {v: k for k, v in _STIX_OBJ_TYPE.items()}
     hash_name = {"md5": "MD5", "sha1": "SHA-1", "sha256": "SHA-256"}
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     objects = [{"type": "identity", "spec_version": "2.1", "id": "identity--5b0f1b8e-0b7e-4f4e-9c55-0a2c6f1f0e01",
                 "created": now, "modified": now, "name": "OBSIDIAN NEXUS", "identity_class": "system"}]
     for ind in indicators:
@@ -104,7 +104,7 @@ def export_stix(indicators: list) -> dict:
                "created": ind.created_at.strftime("%Y-%m-%dT%H:%M:%S.000Z") if ind.created_at else now, "modified": now,
                "created_by_ref": objects[0]["id"], "name": f"{ind.ioc_type}: {ind.value}"[:250],
                "description": ind.description or "", "pattern": pattern, "pattern_type": "stix",
-               "valid_from": (ind.first_seen or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+               "valid_from": (ind.first_seen or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
                "confidence": ind.confidence, "labels": list(ind.tags or []),
                "indicator_types": ["malicious-activity"] if ind.risk_score >= 65 else ["anomalous-activity"]}
         if ind.valid_until:
@@ -134,7 +134,7 @@ def import_misp(data: str | dict) -> list[dict]:
             values = [a.get("value", "")]
             if "|" in raw_type:  # e.g. domain|ip, filename|sha256
                 parts, vparts = raw_type.split("|"), a.get("value", "").split("|")
-                pairs = list(zip(parts, vparts))
+                pairs = list(zip(parts, vparts, strict=False))  # MISP composite values may be malformed
             else:
                 pairs = [(raw_type, values[0])]
             for t, v in pairs:

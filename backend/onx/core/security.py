@@ -7,7 +7,7 @@ import hmac
 import secrets
 import struct
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
 import jwt
@@ -50,7 +50,7 @@ def password_policy_errors(password: str) -> list[str]:
 # ----------------------------------------------------------------------------- JWT
 def create_access_token(user_id: int, session_id: str, role: str, mfa: bool) -> str:
     s = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {"sub": str(user_id), "sid": session_id, "role": role, "mfa": mfa, "typ": "access",
                "iat": int(now.timestamp()), "exp": int((now + timedelta(minutes=s.access_token_minutes)).timestamp())}
     return jwt.encode(payload, s.secret_key, algorithm="HS256")
@@ -58,7 +58,7 @@ def create_access_token(user_id: int, session_id: str, role: str, mfa: bool) -> 
 
 def create_mfa_challenge_token(user_id: int) -> str:
     s = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return jwt.encode({"sub": str(user_id), "typ": "mfa_challenge", "exp": int((now + timedelta(minutes=5)).timestamp())},
                       s.secret_key, algorithm="HS256")
 

@@ -130,7 +130,7 @@ def step_mission(db: Session, mission_id: int) -> Mission:
     if "awaiting_approval" in states:
         m.status = "awaiting_approval"
     elif states <= {"done", "skipped", "failed", "blocked"}:
-        m.status = "completed" if "done" in states and not states & {"failed", "blocked"} else "failed" if not "done" in states else "completed"
+        m.status = "completed" if "done" in states and not states & {"failed", "blocked"} else "failed" if "done" not in states else "completed"
         m.finished_at = utcnow()
         m.summary = cross_analysis(db, m)
     db.commit()

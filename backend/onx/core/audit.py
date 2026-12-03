@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,7 +17,7 @@ def _canonical(entry: AuditLog) -> bytes:
     ts = entry.ts
     if isinstance(ts, datetime):
         if ts.tzinfo is not None:
-            ts = ts.astimezone(timezone.utc)
+            ts = ts.astimezone(UTC)
         ts_s = ts.replace(tzinfo=None).isoformat(timespec="microseconds")
     else:
         ts_s = str(ts)
