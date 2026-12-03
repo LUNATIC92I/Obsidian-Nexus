@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+html, body, #root { height: 100%; }
+body { @apply bg-void text-graphite-100 font-sans antialiased; font-size: 13.5px; }
+::selection { background: rgba(47, 123, 255, .35); }
+* { scrollbar-width: thin; scrollbar-color: #262e3a transparent; }
+
+@layer components {
+  .panel { @apply bg-graphite-900/80 border border-graphite-700/70 rounded-lg; }
+  .panel-head { @apply flex items-center justify-between gap-3 px-4 py-3 border-b border-graphite-700/60; }
+  .panel-title { @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-graphite-300; }
+  .input { @apply w-full bg-ink border border-graphite-600 rounded-md px-2.5 py-1.5 text-graphite-100 placeholder:text-graphite-400 outline-none focus:border-volt-500 focus:ring-1 focus:ring-volt-500/40 transition; }
+  .label { @apply block text-[11px] uppercase tracking-wider text-graphite-300 mb-1; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap; }
+  .btn-primary { @apply btn bg-volt-500 hover:bg-volt-400 text-white; }
+  .btn-ghost { @apply btn border border-graphite-600 hover:border-graphite-400 hover:bg-graphite-800 text-graphite-100; }
+  .btn-warn { @apply btn bg-flare-500/90 hover:bg-flare-500 text-black; }
+  .btn-danger { @apply btn bg-crit/90 hover:bg-crit text-white; }
+  .tbl { @apply w-full text-left border-collapse; }
+  .tbl th { @apply text-[10.5px] uppercase tracking-wider text-graphite-300 font-semibold px-3 py-2 border-b border-graphite-700 sticky top-0 bg-graphite-900 z-[1]; }
+  .tbl td { @apply px-3 py-2 border-b border-graphite-800 align-top; }
+  .tbl tbody tr { @apply hover:bg-graphite-800/60 transition-colors; }
+  .mono { @apply font-mono text-[12px]; }
+  .chip { @apply inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium border; }
+}
+
+.grid-bg {
+  background-image: linear-gradient(rgba(47,123,255,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(47,123,255,.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.react-flow__attribution { display: none; }
+.maplibregl-ctrl-attrib { display: none; }
+.react-flow { --xy-background-color: #0a0d12; --xy-controls-button-background-color: #151a22; --xy-controls-button-background-color-hover: #1c222c; --xy-controls-button-color: #dfe4ea; --xy-controls-button-border-color: #262e3a; --xy-edge-label-background-color: #0a0d12; --xy-edge-label-color: #8892a2; --xy-node-background-color: #0f131a; --xy-node-color: #dfe4ea; --xy-node-border: 1px solid #3a4452; --xy-minimap-background-color: #0a0d12; }

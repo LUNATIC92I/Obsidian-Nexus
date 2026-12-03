@@ -123,22 +123,27 @@ def settings_get(p: Principal = Depends(require("settings:read")), db: Session =
     from onx.llm.providers import get_provider
     s = get_settings()
     return {"environment": s.env, "queue_backend": s.queue_backend, "event_store": s.event_store, "storage_backend": s.storage_backend,
-            "sandbox": {"mode": s.sandbox, "image": s.sandbox_image, "docker_cli": shutil.which("docker") is not None, "timeout_s": s.tool_timeout_seconds},
+            "sandbox": {"mode": s.sandbox, "network": s.sandbox_network or "default bridge", "docker_cli": shutil.which("docker") is not None, "timeout_s": s.tool_timeout_seconds},
             "llm": {"provider": s.llm_provider, "model": s.llm_model, "available": get_provider().available(), "max_tokens_per_run": s.llm_max_tokens_per_run},
             "geoip": geo_ok(), "rate_limit_per_minute": s.rate_limit_per_minute, "kill_switch": get_setting(db, "agents.kill_switch"),
-            "retention": get_setting(db, "retention", {"events_days": 90, "audit_days": 3650}),
+            "retention": {"events_days": get_setting(db, "retention", {"events_days": 90}).get("events_days", 90),
+                          "last_run": get_setting(db, "retention.last_run", {})},
             "ioc_default_ttl_days": get_setting(db, "intel", {"default_ttl_days": 365}).get("default_ttl_days", 365)}
 
 
+class RetentionIn(BaseModel):
+    events_days: int = Field(ge=7, le=3650)
+
+
 class SettingsPatch(BaseModel):
-    retention: dict | None = None
+    retention: RetentionIn | None = None
     ioc_default_ttl_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 @router.put("/settings")
 def settings_put(body: SettingsPatch, p: Principal = Depends(require("settings:admin")), db: Session = Depends(get_db)):
     if body.retention is not None:
-        put_setting(db, "retention", {k: int(v) for k, v in body.retention.items() if k in {"events_days", "audit_days"}}, p.name)
+        put_setting(db, "retention", {"events_days": body.retention.events_days}, p.name)
     if body.ioc_default_ttl_days is not None:
         put_setting(db, "intel", {"default_ttl_days": body.ioc_default_ttl_days}, p.name)
     audit.record(db, p.name, "settings.updated", details=body.model_dump(exclude_none=True), ip=p.ip)

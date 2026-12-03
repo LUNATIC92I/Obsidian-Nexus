@@ -2,8 +2,9 @@ import os
 import tempfile
 
 _tmp = tempfile.mkdtemp(prefix="onx-test-")
+# ONX_TEST_DATABASE_URL runs the suite against another database (e.g. an empty PostgreSQL database).
 os.environ.update({
-    "ONX_ENV": "test", "ONX_DATABASE_URL": f"sqlite:///{_tmp}/test.db", "ONX_STORAGE_PATH": f"{_tmp}/objects",
+    "ONX_ENV": "test", "ONX_DATABASE_URL": os.environ.get("ONX_TEST_DATABASE_URL", f"sqlite:///{_tmp}/test.db"), "ONX_STORAGE_PATH": f"{_tmp}/objects",
     "ONX_SECRET_KEY": "test-secret-key-that-is-long-enough-0123456789", "ONX_BOOTSTRAP_ADMIN_PASSWORD": "Adm1n!Passw0rd-Lab",
     "ONX_SANDBOX": "disabled", "ONX_RATE_LIMIT_PER_MINUTE": "100000", "ONX_LOGIN_RATE_LIMIT": "1000", "ONX_LLM_PROVIDER": "none",
 })

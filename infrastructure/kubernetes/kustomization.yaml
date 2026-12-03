@@ -1,0 +1,19 @@
+# Application tier of OBSIDIAN NEXUS. Data services (PostgreSQL, Redis, OpenSearch, S3) are external.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: onx
+resources:
+  - namespace.yaml
+  - config.yaml
+  - api.yaml
+  - worker.yaml
+  - frontend.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+images:
+  - name: onx-api
+    newName: registry.example.internal/onx-api
+    newTag: "1.0.0"
+  - name: onx-frontend
+    newName: registry.example.internal/onx-frontend
+    newTag: "1.0.0"

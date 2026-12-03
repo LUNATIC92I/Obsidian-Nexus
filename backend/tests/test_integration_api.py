@@ -237,15 +237,23 @@ def test_audit_chain_valid_and_tamper_detected(client, admin):
     assert client.get("/api/audit/verify", headers=admin).json()["valid"]
     from onx.db import SessionLocal
     from onx.models import AuditLog
+    from sqlalchemy.exc import DBAPIError
     with SessionLocal() as db:
         e = db.get(AuditLog, 2)
         original = e.action
         e.action = "tampered"
-        db.commit()
-        bad = client.get("/api/audit/verify", headers=admin).json()
-        e.action = original
-        db.commit()
-    assert bad["valid"] is False and bad["broken_at"] == 2
+        try:
+            db.commit()
+        except DBAPIError as exc:  # PostgreSQL with harden.sql: the database itself refuses the change
+            db.rollback()
+            assert "append-only" in str(exc)
+            bad = None
+        else:
+            bad = client.get("/api/audit/verify", headers=admin).json()
+            e.action = original
+            db.commit()
+    if bad is not None:
+        assert bad["valid"] is False and bad["broken_at"] == 2
     assert client.get("/api/audit/verify", headers=admin).json()["valid"]
 
 

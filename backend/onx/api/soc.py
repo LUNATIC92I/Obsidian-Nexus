@@ -370,6 +370,18 @@ def case_events(cid: int, body: dict, p: Principal = Depends(require("soc:write"
 
 
 # ------------------------------------------------------------------------------- network / cloud / map
+_INTERNAL_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")]
+
+
+def _is_external(ip: str) -> bool:
+    """Outside the organisation's internal address space (RFC 1918, CGNAT, ULA, loopback, link-local).
+    Documentation ranges (RFC 5737), used by demo data, count as external so the demo reflects real behaviour."""
+    a = ipaddress.ip_address(ip)
+    if a.is_loopback or a.is_link_local or a.is_multicast or a.is_unspecified:
+        return False
+    return not any(a in n for n in _INTERNAL_NETS if n.version == a.version)
+
+
 @router.get("/network/summary")
 def network_summary(hours: int = Query(24, ge=1, le=720), p: Principal = Depends(require("network:read")), db: Session = Depends(get_db)):
     since = utcnow() - timedelta(hours=hours)
@@ -381,7 +393,7 @@ def network_summary(hours: int = Query(24, ge=1, le=720), p: Principal = Depends
         if e.category == "dns" and e.domain:
             dns[e.domain] += 1
         try:
-            if e.dst_ip and ipaddress.ip_address(e.dst_ip).is_global:
+            if e.dst_ip and _is_external(e.dst_ip):
                 ext[e.dst_ip] += 1
             elif e.dst_ip:
                 internal_pairs[f"{e.host or e.src_ip} -> {e.dst_ip}"] += 1

@@ -1,0 +1,27 @@
+# Optional: let the worker run security tools in Docker containers (ONX_SANDBOX=docker).
+# This gives the worker access to the host Docker daemon, which is equivalent to root on the host.
+# Use it only on a dedicated scanning host or lab, preferably with a rootless Docker daemon.
+#   docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d
+services:
+  # The API does not run tools; it gets the same settings so the Settings page reports the worker's mode.
+  api:
+    environment:
+      ONX_SANDBOX: docker
+      ONX_SANDBOX_NETWORK: onx-scan
+
+  worker:
+    environment:
+      ONX_SANDBOX: docker
+      TMPDIR: /var/lib/onx-tools
+      # Tool containers join this network: attach lab targets to it, or replace it with a network routed to the scan segment.
+      ONX_SANDBOX_NETWORK: onx-scan
+    group_add: ["${DOCKER_GID:-999}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same path inside and outside, so tools that write reports (ZAP) can mount their work directory.
+      - /var/lib/onx-tools:/var/lib/onx-tools
+    networks: [backend, scan]
+
+networks:
+  scan:
+    name: onx-scan

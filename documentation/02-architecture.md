@@ -33,8 +33,8 @@
    (for `impact >= high`). Agents call tools only through the same `ToolGateway` as humans; an
    agent's own permission set is intersected with the permissions of the user who launched it.
 2. **Audit log is hash-chained** (`hash = sha256(prev_hash || canonical(entry))`), verifiable via
-   `/api/audit/verify`. Postgres role for the app has no `UPDATE/DELETE` on `audit_log`
-   (see `database/init.sql`).
+   `/api/audit/verify`. `infrastructure/database/harden.sql` adds triggers that refuse `UPDATE/DELETE` on `audit_log`
+   and `custody_entries`.
 3. **Pluggable backends** selected by environment variables:
    * queue: `inline` (dev/tests) or `dramatiq` (Redis);
    * event search: `sql` or `opensearch`;
@@ -62,7 +62,7 @@
 | forensics | `backend/onx/forensics` |
 | automation | `backend/onx/automation` |
 | detection_engineering | `backend/onx/detection` |
-| database | `database/` (init SQL) + `backend/onx/models` |
+| database | `infrastructure/database` (SQL) + `backend/onx/models` |
 | tests | `backend/tests` |
 
 ## Data model (main tables)

@@ -44,5 +44,6 @@ def _sync(payload: dict) -> dict:
 def _maint(payload: dict) -> dict:
     from onx.automation.engine import dispatch_pending_triggers
     from onx.intelligence.service import expire_indicators
+    from onx.soc.service import purge_events
     with SessionLocal() as db:
-        return {"expired": expire_indicators(db), "workflows_started": dispatch_pending_triggers(db)}
+        return {"expired": expire_indicators(db), "workflows_started": dispatch_pending_triggers(db), "events_purged": purge_events(db)}

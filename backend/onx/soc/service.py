@@ -217,3 +217,21 @@ def dashboard(db: Session) -> dict:
         "connectors": [{"name": n, "status": s, "enabled": e} for n, s, e in connectors],
         "contains_demo_data": any_demo,
     }
+
+
+def purge_events(db: Session, force: bool = False) -> int:
+    """Apply the event retention setting (settings.retention.events_days). Runs at most once per hour unless forced.
+    Sightings of purged events are removed by the foreign key cascade. The audit log is never purged by the application."""
+    from sqlalchemy import delete as sa_delete
+
+    from onx.core.control import get_setting, put_setting
+    days = int(get_setting(db, "retention", {"events_days": 90}).get("events_days", 90))
+    last = get_setting(db, "retention.last_run", {}).get("ts")
+    now = datetime.now(timezone.utc)
+    if not force and last and (now - datetime.fromisoformat(last)).total_seconds() < 3600:
+        return 0
+    cutoff = (now - timedelta(days=max(days, 1))).replace(tzinfo=None)
+    n = db.execute(sa_delete(SecurityEvent).where(SecurityEvent.ts < cutoff)).rowcount or 0
+    db.commit()
+    put_setting(db, "retention.last_run", {"ts": now.isoformat(), "purged": n, "days": days}, "system")
+    return n

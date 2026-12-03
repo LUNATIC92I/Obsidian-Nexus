@@ -35,7 +35,7 @@ class Settings:
     s3_access_key: str | None = field(default_factory=lambda: _env("S3_ACCESS_KEY"))
     s3_secret_key: str | None = field(default_factory=lambda: _env("S3_SECRET_KEY"))
     sandbox: str = field(default_factory=lambda: _env("SANDBOX", "docker"))  # docker | local | disabled
-    sandbox_image: str = field(default_factory=lambda: _env("SANDBOX_IMAGE", "onx-tools:latest"))
+    sandbox_network: str | None = field(default_factory=lambda: _env("SANDBOX_NETWORK"))  # docker network for tool containers
     tool_timeout_seconds: int = field(default_factory=lambda: int(_env("TOOL_TIMEOUT", "600")))
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "none"))
     llm_base_url: str | None = field(default_factory=lambda: _env("LLM_BASE_URL"))

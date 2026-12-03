@@ -1,0 +1,157 @@
+# Installation guide
+
+Three ways to run ONX:
+
+1. Development: SQLite, inline jobs, no containers.
+2. Docker Compose: the full stack on one host.
+3. Kubernetes: manifests in `infrastructure/kubernetes`, with external data services.
+
+## 1. Development
+
+Requirements: Python 3.11 or later, Node.js 20 or later.
+
+```sh
+cd backend
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+export ONX_SECRET_KEY="$(python -c 'import secrets;print(secrets.token_urlsafe(48))')"
+export ONX_BOOTSTRAP_ADMIN_PASSWORD='Choose-A-Strong-Passw0rd!'
+export ONX_LOAD_DEMO_DATA=true      # synthetic, DEMO-flagged dataset
+export ONX_SANDBOX=disabled         # tools refused until a sandbox is configured
+uvicorn onx.main:app --port 8000
+```
+
+In another shell:
+
+```sh
+cd frontend && npm install && npm run dev     # http://localhost:5173
+```
+
+Notes:
+
+* Without `ONX_SECRET_KEY`, development mode generates a random key at each start, so every session
+  is invalidated when the API restarts.
+* `ONX_SECRETS_KEY` (Fernet) is required before you save connector credentials.
+* The WebSocket feed needs the `websockets` package, which `uvicorn[standard]` installs.
+
+## 2. Docker Compose
+
+Requirements: Docker Engine 24 or later with Compose v2, 6 GB RAM (OpenSearch takes 1 GB of heap),
+and `vm.max_map_count=262144` on the host for OpenSearch:
+
+```sh
+sudo sysctl -w vm.max_map_count=262144
+```
+
+Steps:
+
+```sh
+cp .env.example .env
+# Fill in every "change-me" value. Generate keys with:
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"                               # ONX_SECRET_KEY
+python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"  # ONX_SECRETS_KEY
+
+./scripts/gen-certs.sh onx.example.internal   # or copy onx.crt / onx.key into infrastructure/nginx/certs
+docker compose up -d --build
+docker compose ps                             # wait until api is healthy
+
+# Append-only triggers on the audit log and chain of custody (run once, after the first API start)
+docker compose exec -T postgres psql -U onx -d onx < infrastructure/database/harden.sql
+```
+
+If `ONX_BOOTSTRAP_ADMIN_PASSWORD` was empty, read the generated password once with
+`docker compose logs api | grep -i "initial admin password"`. The administrator must change it and should enable MFA
+under Settings.
+
+### Services
+
+| Service | Role | Exposed |
+|---|---|---|
+| nginx | TLS edge, security headers, CSP, login rate limit, WebSocket proxy | 80, 443 |
+| frontend | Static console (nginx, port 8080) | edge network only |
+| api | FastAPI | edge and backend networks |
+| worker | Dramatiq worker (agents, missions, tools, reports, connector polling, retention) | backend only |
+| postgres | State | backend only |
+| redis | Queue and rate limits (password protected) | backend only |
+| opensearch | Event search (`ONX_EVENT_STORE=opensearch`) | backend only |
+| minio + minio-init | S3 storage for evidence and reports, bucket with object lock | backend only |
+
+MinIO stopped publishing community images in October 2025. The compose file uses Chainguard's free
+rebuild (`cgr.dev/chainguard/minio`); pin a digest for production, or point `ONX_S3_ENDPOINT` at
+another S3-compatible service that supports object lock.
+
+The `backend` network is internal: data services cannot reach the internet and are not published.
+Application containers run read-only, as a non-root user, with every capability dropped.
+
+### Tool sandbox (optional)
+
+Security tools (nmap, nuclei, httpx, subfinder, amass, sslscan, ZAP baseline) stay disabled until you
+choose a sandbox. Each run still requires an active engagement whose scope covers the target, and
+approval when the tool's impact is high.
+
+```sh
+# in .env: ONX_SANDBOX=docker and DOCKER_GID=$(getent group docker | cut -d: -f3)
+sudo mkdir -p /var/lib/onx-tools && sudo chown 10001 /var/lib/onx-tools
+docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d
+```
+
+Tool containers join the `onx-scan` network (`ONX_SANDBOX_NETWORK`). Attach lab targets to it
+(`docker run --network onx-scan ...`), or replace it with a network that routes only to the segment
+you are authorized to test. Without `ONX_SANDBOX_NETWORK`, tools use Docker's default bridge.
+
+This gives the worker the host Docker socket, which is equivalent to root on that host. Use it only on
+a dedicated scanning host or a lab, preferably with rootless Docker. Tool containers run with
+`--rm`, a read-only root filesystem, all capabilities dropped, and CPU, memory and process limits.
+They use the upstream images listed in `backend/onx/tools/registry.py`; pull them in advance on
+air-gapped hosts. `ONX_SANDBOX=local` runs installed binaries directly and is meant for disposable
+lab machines only.
+
+### Language model (optional)
+
+```
+ONX_LLM_PROVIDER=ollama            ONX_LLM_BASE_URL=http://ollama:11434   ONX_LLM_MODEL=llama3.1
+ONX_LLM_PROVIDER=openai_compatible ONX_LLM_BASE_URL=http://vllm:8000/v1   ONX_LLM_MODEL=<model>
+ONX_LLM_PROVIDER=anthropic         ONX_LLM_API_KEY=...                    ONX_LLM_MODEL=<model>
+```
+
+With `none`, every feature works with deterministic analytics; only natural language summaries are
+absent. A local model server must be reachable from the `backend` network: add it to that network
+or put it behind an internal address.
+
+### GeoIP (optional)
+
+Mount a MaxMind `GeoLite2-City.mmdb` file into the api container, set `ONX_GEOIP_DB`, and install
+`geoip2` in the image. Without it, the threat map shows only events that carry coordinates.
+
+### Backups
+
+* PostgreSQL: `docker compose exec postgres pg_dump -U onx onx > onx.sql`
+* MinIO: `mc mirror` of the evidence bucket. Object lock keeps objects immutable for the retention period.
+* OpenSearch can be rebuilt from PostgreSQL; it is a search mirror.
+
+## 3. Kubernetes
+
+`infrastructure/kubernetes` contains a Kustomize base for the application tier (api, worker,
+frontend, ingress). PostgreSQL, Redis, OpenSearch and S3 are expected as managed services or
+operators; set their addresses in `config.yaml` and the secrets in a Secret named `onx-secrets`
+(see `secret.example.yaml`, never commit real values).
+
+```sh
+docker build -t registry.example.internal/onx-api:1.0.0 backend
+docker build -t registry.example.internal/onx-frontend:1.0.0 frontend
+# push both, adjust the images in kustomization.yaml, then:
+kubectl apply -k infrastructure/kubernetes
+```
+
+The tool sandbox is not enabled on Kubernetes: running containers from the worker would need a
+privileged runtime. Run scans from a dedicated Compose worker on a scanning host that shares the
+same database and Redis.
+
+## Production checklist
+
+* Real TLS certificates; `ONX_PUBLIC_URL` set to the public origin (used for CORS).
+* `ONX_LOAD_DEMO_DATA=false`.
+* MFA enabled for every administrator; bootstrap password changed.
+* `harden.sql` applied; regular `GET /api/audit/verify` (Audit page).
+* Event retention reviewed under Settings (default 90 days).
+* Sandbox enabled only on hosts dedicated to authorized testing.

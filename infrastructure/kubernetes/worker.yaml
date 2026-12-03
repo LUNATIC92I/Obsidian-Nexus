@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: onx-worker
+  labels: { app: onx-worker }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: onx-worker } }
+  template:
+    metadata:
+      labels: { app: onx-worker, tier: app }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: worker
+          image: onx-api
+          command: ["dramatiq", "onx.worker", "--processes", "2", "--threads", "4", "--queues", "onx"]
+          envFrom:
+            - configMapRef: { name: onx-config }
+            - secretRef: { name: onx-secrets }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: data, mountPath: /app/data }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 512Mi } }
+        - { name: data, emptyDir: { sizeLimit: 1Gi } }

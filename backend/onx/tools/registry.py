@@ -97,10 +97,8 @@ def validate_params(tool: Tool, params: dict) -> dict:
 def _nmap(p: dict) -> list[str]:
     argv = ["nmap", "-oX", "-", "-Pn" if p.get("skip_ping") else "-PE", "-T" + str(p.get("timing", 3)), "--max-retries", "2"]
     profile = p.get("profile", "top100")
-    if profile == "top100":
-        argv += ["--top-ports", "100", "-sT"]
-    elif profile == "top1000":
-        argv += ["--top-ports", "1000", "-sT"]
+    if profile in ("top100", "top1000"):  # explicit ports replace the top-ports list
+        argv += ["-sT"] if p.get("ports") else ["--top-ports", "100" if profile == "top100" else "1000", "-sT"]
     elif profile == "service":
         argv += ["-sT", "-sV", "--version-light"]
     elif profile == "safe_scripts":
