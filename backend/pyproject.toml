@@ -1,0 +1,13 @@
+[project]
+name = "obsidian-nexus"
+version = "1.0.0"
+description = "OBSIDIAN NEXUS (ONX): Unified Cyber Intelligence and Autonomous Security Operations"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+line-length = 160
+target-version = "py311"

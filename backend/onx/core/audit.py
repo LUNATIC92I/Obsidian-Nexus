@@ -1,0 +1,57 @@
+"""Tamper-evident audit log: every entry is chained to the previous one by SHA-256."""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from onx.core.security import sha256_hex
+from onx.models import AuditLog, utcnow
+
+GENESIS = "0" * 64
+
+
+def _canonical(entry: AuditLog) -> bytes:
+    ts = entry.ts
+    if isinstance(ts, datetime):
+        if ts.tzinfo is not None:
+            ts = ts.astimezone(timezone.utc)
+        ts_s = ts.replace(tzinfo=None).isoformat(timespec="microseconds")
+    else:
+        ts_s = str(ts)
+    body = {"ts": ts_s, "actor": entry.actor, "actor_type": entry.actor_type, "action": entry.action,
+            "resource": entry.resource, "outcome": entry.outcome, "ip": entry.ip, "details": entry.details}
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()
+
+
+def record(db: Session, actor: str, action: str, resource: str = "", outcome: str = "success",
+           details: dict | None = None, ip: str = "", actor_type: str = "user", commit: bool = True) -> AuditLog:
+    last = db.execute(select(AuditLog.hash).order_by(AuditLog.id.desc()).limit(1)).scalar()
+    entry = AuditLog(ts=utcnow(), actor=actor, actor_type=actor_type, action=action, resource=resource,
+                     outcome=outcome, ip=ip, details=_jsonable(details or {}), prev_hash=last or GENESIS)
+    entry.hash = sha256_hex(entry.prev_hash.encode() + _canonical(entry))
+    db.add(entry)
+    if commit:
+        db.commit()
+    else:
+        db.flush()
+    return entry
+
+
+def verify_chain(db: Session) -> dict:
+    prev = GENESIS
+    count = 0
+    for entry in db.execute(select(AuditLog).order_by(AuditLog.id)).scalars():
+        count += 1
+        if entry.prev_hash != prev:
+            return {"valid": False, "entries": count, "broken_at": entry.id, "reason": "prev_hash mismatch"}
+        if sha256_hex(entry.prev_hash.encode() + _canonical(entry)) != entry.hash:
+            return {"valid": False, "entries": count, "broken_at": entry.id, "reason": "content hash mismatch"}
+        prev = entry.hash
+    return {"valid": True, "entries": count, "head": prev}
+
+
+def _jsonable(d: dict) -> dict:
+    return json.loads(json.dumps(d, default=str))
