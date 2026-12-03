@@ -81,7 +81,6 @@ Last update: 2026-12-03. Version 1.0.0.
 3. OIDC/SAML single sign-on; per-tenant isolation.
 4. Frontend component tests (Vitest) in addition to the Playwright end-to-end tests.
 5. Helm chart or operators for the data services on Kubernetes.
-6. Confirm that the CI workflow passes on GitHub: each step has been run locally, but not on GitHub.
 
 ## Problems encountered and limits
 
@@ -128,11 +127,11 @@ Last update: 2026-12-03. Version 1.0.0.
 | Compose end to end | Login and password change, event ingest with Sigma alert, search through OpenSearch, evidence in MinIO (COMPLIANCE lock confirmed), mission on the worker, 5 report formats, audit chain valid, WebSocket through Nginx |
 | Sandbox end to end | Self-approval refused (403), activation before approval refused (409), out-of-scope target refused, injection characters refused, tool outside the engagement refused, nmap found the lab port, sslscan reported the lab TLS versions, ZAP baseline produced 6 findings stored as "to_verify" on the engagement |
 | Kubernetes | `kubectl kustomize` renders 10 resources; kubeconform strict passes for Kubernetes 1.31 |
+| GitHub Actions (run 47208910411, commit c10288d) | All 4 jobs passed: backend, frontend with end-to-end tests, images, Kubernetes |
 | Frontend | `tsc -b` and `vite build` clean; Playwright smoke test of the 23 pages with no console errors |
 
 Not tested: real third-party connectors, the language model providers against live endpoints,
-nuclei, httpx, subfinder and amass, a run of the workflow on GitHub, and deployment to a Kubernetes
-cluster.
+nuclei, httpx, subfinder and amass, and deployment to a Kubernetes cluster.
 
 ## Dependencies
 
