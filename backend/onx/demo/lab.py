@@ -81,3 +81,14 @@ def lab_events_for_rule(rule) -> tuple[list[dict], list[str]]:
         parents = {t.split(".")[0] for t in techniques}
         expected = [e["id"] for e in LAB_EVENTS if labels(e) & (techniques | parents)]
     return events, expected
+
+
+def run_lab_test(rule) -> dict:
+    """Test a stored rule against this lab dataset and record the outcome on the rule (caller commits)."""
+    from onx.detection.engine import test_rule
+    from onx.models import utcnow
+    events, expected = lab_events_for_rule(rule)
+    res = test_rule(rule.content, events, expected)
+    rule.last_test = {"ts": utcnow().isoformat(), "mode": "lab", "events": res["events_tested"], "matches": len(res["matched_event_ids"]),
+                      "passed": res.get("passed"), "precision": res.get("precision"), "recall": res.get("recall")}
+    return res

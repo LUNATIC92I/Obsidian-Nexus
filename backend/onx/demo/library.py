@@ -1,10 +1,14 @@
 """Built-in content library: Sigma rules and workflow templates (not demo data; installed on first start)."""
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from onx.models import DetectionRule, Workflow
+
+log = logging.getLogger(__name__)
 
 SIGMA_RULES = [
     """title: Encoded PowerShell command line
@@ -162,6 +166,15 @@ def install(db: Session) -> None:
             r = parse_rule(content)
             db.add(DetectionRule(title=r.title, content=content, severity=r.level, status="test", mitre_techniques=r.mitre, tags=r.tags,
                                  author="ONX library", description=str(r.raw.get("description", ""))))
+        db.flush()
+        # record a lab test for each bundled rule, so the console shows measured precision and recall from the start
+        from onx.demo.lab import run_lab_test
+        from onx.detection.sigma import SigmaError
+        for row in db.execute(select(DetectionRule).where(DetectionRule.author == "ONX library")).scalars():
+            try:
+                run_lab_test(row)
+            except SigmaError as e:
+                log.warning("lab test of library rule %s failed: %s", row.title, e)
     if not db.scalar(select(func.count()).select_from(Workflow)):
         for name, desc, trig, graph in WORKFLOWS:
             db.add(Workflow(name=name, description=desc, trigger=trig, graph=graph, enabled=False, created_by="ONX library"))

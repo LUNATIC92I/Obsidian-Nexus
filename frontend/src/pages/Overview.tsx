@@ -33,7 +33,7 @@ export default function Overview() {
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-4">
             <Panel title="Alerts by severity (open)"><SevDonut counts={d.alerts_by_severity} /></Panel>
             <Panel title="Alerts per day" className="xl:col-span-2">
-              {d.alerts_by_day.length ? <TrendArea data={d.alerts_by_day.map(([day, n]: [string, number]) => ({ day: day.slice(5), alerts: n }))} x="day" keys={[{ key: 'alerts', color: '#ff7a1a' }]} /> : <Empty />}
+              {d.alerts_by_day.length ? <TrendArea data={d.alerts_by_day.map(([day, n]: [string, number]) => ({ day, alerts: n }))} x="day" keys={[{ key: 'alerts', color: '#ff7a1a' }]} /> : <Empty />}
             </Panel>
           </div>
         </>
@@ -56,7 +56,7 @@ export default function Overview() {
         <Panel title="Threat intelligence activity">
           {trends.data ? (
             <>
-              <TrendArea height={150} data={trends.data.sightings_by_day.map((s: any) => ({ day: s.day.slice(5), sightings: s.count }))} x="day" keys={[{ key: 'sightings', color: '#22d3ee' }]} />
+              <TrendArea height={150} data={trends.data.sightings_by_day.map((s: any) => ({ day: s.day, sightings: s.count }))} x="day" keys={[{ key: 'sightings', color: '#22d3ee' }]} />
               <div className="mt-3 text-[11px] uppercase tracking-wider text-graphite-400 mb-1">Top actors (by IOC count)</div>
               {trends.data.top_actors.length ? <Bars height={110} horizontal data={trends.data.top_actors.map(([a, n]: [string, number]) => ({ a, n }))} x="a" y="n" color="#2f7bff" /> : <Empty>No attributed indicators.</Empty>}
             </>

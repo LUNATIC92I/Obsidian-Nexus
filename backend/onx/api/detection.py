@@ -214,8 +214,9 @@ def test_saved(rid: int, body: RuleTestIn, p: Principal = Depends(require("detec
         res = test_rule(r.content, events, expected)
     except SigmaError as e:
         raise HTTPException(422, str(e)) from e
-    r.last_test = {"ts": utcnow().isoformat(), "mode": "lab", "events": res["events_tested"], "matches": len(res["matched_event_ids"]),
-                   "passed": res.get("passed"), "precision": res.get("precision"), "recall": res.get("recall")}
+    r.last_test = {"ts": utcnow().isoformat(), "mode": "lab" if not body.events else "custom", "events": res["events_tested"],
+                   "matches": len(res["matched_event_ids"]), "passed": res.get("passed"), "precision": res.get("precision"),
+                   "recall": res.get("recall")}
     db.commit()
     return res
 

@@ -203,3 +203,13 @@ def test_tool_run_status_requires_a_real_result():
     assert run_succeeded(nmap, res(0), {"hosts": []})
     assert not run_succeeded(nmap, res(1), {})
     assert not run_succeeded(nmap, res(0), {"parse_error": "bad xml"})
+
+
+def test_library_rules_are_lab_tested_at_install(client, admin):
+    rules = client.get("/api/detection/rules", headers=admin).json()
+    library = [r for r in rules if r.get("author") == "ONX library"]
+    assert library
+    for r in library:
+        assert r["last_test"]["mode"] == "lab", r["title"]
+        assert r["last_test"]["passed"] is True, r["title"]
+        assert r["last_test"]["precision"] == 1.0 and r["last_test"]["recall"] == 1.0

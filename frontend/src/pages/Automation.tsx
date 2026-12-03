@@ -41,6 +41,8 @@ export default function Automation() {
   const list = useApi<any[]>('/automation/workflows', { refreshOn: ['workflows'] })
   const [sel, setSel] = useState<any | null>(null)
   const [tab, setTab] = useState<'editor' | 'runs'>('editor')
+  const first = list.data?.[0]
+  useEffect(() => { if (!sel && first) setSel(first) }, [sel, first])
   const blank = { name: 'New workflow', description: '', trigger: { type: 'manual', filter: {} }, enabled: false, graph: { nodes: [{ id: 't', type: 'trigger', position: { x: 60, y: 120 }, data: { label: 'manual' } }, { id: 'end', type: 'end', position: { x: 420, y: 120 }, data: {} }], edges: [] } }
   return (
     <div>

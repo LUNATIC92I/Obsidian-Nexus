@@ -37,6 +37,8 @@ function Rules() {
   const [sel, setSel] = useState<any | null>(null)
   const [status, setStatus] = useState('')
   const rows = (list.data || []).filter((r) => !status || r.status === status)
+  const first = rows[0]
+  useEffect(() => { if (!sel && first) setSel(first) }, [sel, first])
   return (
     <div className="grid xl:grid-cols-[380px_1fr] gap-4">
       <Panel title="Rules" actions={<button className="btn-ghost" onClick={() => setSel({ content: TEMPLATE, status: 'draft', description: '' })}><Plus size={13} />New</button>} bodyClass="p-0">
@@ -45,7 +47,7 @@ function Rules() {
         <div className="max-h-[700px] overflow-auto">{rows.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className={`w-full text-left px-3 py-2.5 border-b border-graphite-800 hover:bg-graphite-800/50 ${sel?.id === r.id ? 'bg-volt-500/10' : ''}`}>
             <div className="flex justify-between gap-2"><span className="text-graphite-100">{r.title}</span><Status s={r.status} /></div>
-            <div className="flex items-center gap-2 mt-1"><Sev s={r.severity} /><span className="text-[11px] text-graphite-400">v{r.version} · {r.hit_count} hits · {r.last_test?.passed === true ? 'test passed' : r.last_test?.passed === false ? 'test failed' : 'untested'}</span></div>
+            <div className="flex items-center gap-2 mt-1"><Sev s={r.severity} /><span className="text-[11px] text-graphite-400">v{r.version} · {r.hit_count} {r.hit_count === 1 ? 'hit' : 'hits'} · {r.last_test?.passed === true ? 'test passed' : r.last_test?.passed === false ? 'test failed' : 'untested'}</span></div>
           </button>
         ))}</div>
       </Panel>

@@ -21,7 +21,8 @@ export default function Autonomous() {
   const [sp, setSp] = useSearchParams()
   const list = useApi<any[]>('/missions', { refreshOn: ['missions'] })
   const [nw, setNw] = useState(false)
-  const id = sp.get('id')
+  // without an id in the URL, open the most recent item instead of an empty panel
+  const id = sp.get('id') ?? (list.data?.length ? String(list.data[0].id) : null)
   return (
     <div>
       <PageHeader title="Autonomous Operations" subtitle="Multi-agent missions planned from templates. Agents share a blackboard of facts and hypotheses; tasks run in dependency order; high-impact tasks and every task in assisted mode wait for approval."

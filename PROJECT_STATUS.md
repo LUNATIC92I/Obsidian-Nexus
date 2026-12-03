@@ -109,13 +109,27 @@ Last update: 2026-12-03. Version 1.0.0.
   end on restart (by design).
 * The threat map shows only events with coordinates unless a GeoLite2 database is configured.
 
+### Console review (from screenshots)
+
+* Status chips stretched or wrapped in narrow columns; they now keep their size on one line.
+* Daily charts showed a single point when only one day had data; days without data are now shown
+  as zero, over at least seven days.
+* The severity donut listed levels in arbitrary order; it now follows critical, high, medium, low, info.
+* The country chart skipped some labels; all are shown.
+* The pentest scope panel showed "open to open" for an engagement without dates and an empty
+  signatory; it now reads "no time limit" and "not recorded" (highlighted).
+* Detection, Automation, Pentest and Autonomous pages opened on an empty panel; they now open the
+  first item.
+* Bundled detection rules showed "untested"; each one is now tested against the labelled lab dataset
+  at install, and its precision and recall are stored (all eight pass at 1.0).
+
 ## Tests performed
 
 | Test | Result |
 |---|---|
 | Lint (`ruff check`, rules E, F, W, I, B, UP, S, SIM, RUF, PIE, PERF) | Clean |
-| Backend suite, SQLite | 65 passed, 1 skipped (needs Redis) |
-| Backend suite on PostgreSQL 16 and Redis, with PostgreSQL migration tests | 65 passed |
+| Backend suite, SQLite | 66 passed, 1 skipped (needs Redis) |
+| Backend suite on PostgreSQL 16 and Redis, with PostgreSQL migration tests | 68 passed |
 | Same suite with `harden.sql` (append-only triggers) | Passed; the database itself refuses audit tampering |
 | Migrations | Models and migrations in sync on SQLite and PostgreSQL; downgrade and upgrade; a Compose database created before migrations was stamped at 0001 with its data kept |
 | Live events | A publisher in another process reaches WebSocket subscribers through Redis; a viewer receives only the topics its role allows |
