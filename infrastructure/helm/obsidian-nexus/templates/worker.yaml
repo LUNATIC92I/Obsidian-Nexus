@@ -1,3 +1,8 @@
+{{- $api := mul .Values.api.replicas (mul .Values.api.dbPoolSize 2) }}
+{{- $worker := mul .Values.worker.replicas (mul .Values.worker.processes (add .Values.worker.threads 3)) }}
+{{- if gt (add $api $worker) (sub .Values.postgresql.maxConnections 10) }}
+{{- fail (printf "database connections: api %d + worker %d exceed postgresql.maxConnections %d minus 10 reserved; lower replicas or pool sizes, or raise maxConnections" $api $worker (int .Values.postgresql.maxConnections)) }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,6 +29,8 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["dramatiq", "onx.worker", "--processes", {{ .Values.worker.processes | quote }}, "--threads", {{ .Values.worker.threads | quote }}, "--queues", "onx"]
           {{- include "onx.appEnv" . | nindent 10 }}
+            - { name: ONX_DB_POOL_SIZE, value: {{ add .Values.worker.threads 1 | quote }} }  # per process: one per thread
+            - { name: ONX_DB_MAX_OVERFLOW, value: "2" }
           resources: {{- toYaml .Values.worker.resources | nindent 12 }}
           {{- include "onx.containerSecurity" . | nindent 10 }}
           volumeMounts:

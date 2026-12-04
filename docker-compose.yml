@@ -28,11 +28,14 @@ x-api-env: &api-env
   ONX_LLM_API_KEY: ${ONX_LLM_API_KEY:-}
   ONX_LLM_MODEL: ${ONX_LLM_MODEL:-}
   ONX_GEOIP_DB: ${ONX_GEOIP_DB:-}
+  ONX_FEED_PRIVATE_HOSTS: ${ONX_FEED_PRIVATE_HOSTS:-}
   ONX_CORS_ORIGINS: ${ONX_PUBLIC_URL:-https://localhost}
   ONX_BOOTSTRAP_ADMIN_PASSWORD: ${ONX_BOOTSTRAP_ADMIN_PASSWORD:-}
   ONX_LOAD_DEMO_DATA: ${ONX_LOAD_DEMO_DATA:-false}
   ONX_AUTO_MIGRATE: ${ONX_AUTO_MIGRATE:-true}
   ONX_METRICS_TOKEN: ${ONX_METRICS_TOKEN:-}
+  ONX_API_DOCS: ${ONX_API_DOCS:-false}
+  ONX_ACCESS_TOKEN_MINUTES: ${ONX_ACCESS_TOKEN_MINUTES:-30}
   ONX_LOG_FORMAT: ${ONX_LOG_FORMAT:-json}
   ONX_OIDC_ISSUER: ${ONX_OIDC_ISSUER:-}
   ONX_OIDC_CLIENT_ID: ${ONX_OIDC_CLIENT_ID:-}
@@ -145,7 +148,10 @@ services:
     restart: unless-stopped
     command: ["dramatiq", "onx.worker", "--processes", "2", "--threads", "4", "--queues", "onx"]
     healthcheck: { disable: true }   # no HTTP listener; the image check targets the API
-    environment: *api-env
+    environment:
+      <<: *api-env
+      ONX_DB_POOL_SIZE: "5"     # per process: 4 threads + 1
+      ONX_DB_MAX_OVERFLOW: "2"
     depends_on:
       api: { condition: service_healthy }
     volumes: [apidata:/app/data]

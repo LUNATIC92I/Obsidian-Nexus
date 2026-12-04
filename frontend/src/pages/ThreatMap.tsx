@@ -16,7 +16,19 @@ maplibregl.setWorkerUrl(workerUrl)
 
 const allCountries = feature(countries as any, (countries as any).objects.countries) as unknown as GeoJSON.FeatureCollection
 // Antarctica and Fiji cross the antimeridian in the 110m dataset and draw stray lines on a flat projection.
-const world: GeoJSON.FeatureCollection = { ...allCountries, features: allCountries.features.filter((f) => !['010', '242'].includes(String(f.id))) }
+// Russia's eastern tip also wraps: rings spanning more than 270 degrees of longitude are unwrapped past 180 (off-screen
+// on this flat map) instead of drawing a line across the whole world.
+const unwrap = (ring: number[][]) => {
+  const lons = ring.map((c) => c[0])
+  return Math.max(...lons) - Math.min(...lons) > 270 ? ring.map(([x, y]) => [x < 0 ? x + 360 : x, y]) : ring
+}
+const fixGeometry = (g: GeoJSON.Geometry): GeoJSON.Geometry =>
+  g.type === 'Polygon' ? { ...g, coordinates: g.coordinates.map(unwrap) }
+    : g.type === 'MultiPolygon' ? { ...g, coordinates: g.coordinates.map((poly) => poly.map(unwrap)) } : g
+const world: GeoJSON.FeatureCollection = {
+  ...allCountries,
+  features: allCountries.features.filter((f) => !['010', '242'].includes(String(f.id))).map((f) => ({ ...f, geometry: fixGeometry(f.geometry) })),
+}
 
 export default function ThreatMap() {
   const [f, setF] = useState({ hours: '168', severity: '', type: '' })

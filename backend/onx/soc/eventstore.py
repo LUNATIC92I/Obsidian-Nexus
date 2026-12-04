@@ -17,18 +17,43 @@ def enabled() -> bool:
     return s.event_store == "opensearch" and bool(s.opensearch_url)
 
 
-def index_events(events: list[dict]) -> None:
+def index_events(events: list[dict], raise_errors: bool = False) -> int:
+    """Bulk-indexes events; returns how many OpenSearch accepted. SQL remains the system of record: a failure is logged
+    (events stay queryable by field, not by full-text search) and `python -m onx.manage reindex-events` repairs it."""
     if not enabled() or not events:
-        return
+        return 0
     lines = []
     for e in events:
         lines.append(json.dumps({"index": {"_index": INDEX, "_id": str(e["id"])}}))
         lines.append(json.dumps({k: v for k, v in e.items() if k != "raw"}, default=str))
     try:
-        httpx.post(f"{get_settings().opensearch_url}/_bulk", content="\n".join(lines) + "\n",
-                   headers={"Content-Type": "application/x-ndjson"}, timeout=10).raise_for_status()
-    except httpx.HTTPError as exc:  # SQL remains the system of record
-        log.warning("OpenSearch indexing failed: %s", exc)
+        r = httpx.post(f"{get_settings().opensearch_url}/_bulk", content="\n".join(lines) + "\n",
+                       headers={"Content-Type": "application/x-ndjson"}, timeout=30)
+        r.raise_for_status()
+        body = r.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("OpenSearch indexing failed for %s events: %s", len(events), exc)
+        if raise_errors:
+            raise
+        return 0
+    failed = [i for i in body.get("items", []) if (i.get("index") or {}).get("error")]  # HTTP 200 can carry item errors
+    if failed:
+        log.warning("OpenSearch refused %s of %s events, first error: %s", len(failed), len(events), failed[0]["index"]["error"])
+        if raise_errors:
+            raise RuntimeError(f"OpenSearch refused {len(failed)} events")
+    return len(events) - len(failed)
+
+
+def delete_before(cutoff_iso: str) -> None:
+    """Retention: removes mirrored events older than the cutoff, as the SQL purge does."""
+    if not enabled():
+        return
+    try:
+        httpx.post(f"{get_settings().opensearch_url}/{INDEX}/_delete_by_query?conflicts=proceed&wait_for_completion=false",
+                   json={"query": {"range": {"ts": {"lt": cutoff_iso}}}}, timeout=30).raise_for_status()
+    except httpx.HTTPError as exc:
+        if getattr(getattr(exc, "response", None), "status_code", None) != 404:  # no index yet
+            log.warning("OpenSearch retention purge failed: %s", exc)
 
 
 def search(query: str, size: int = 200) -> list[int]:

@@ -16,5 +16,8 @@ spec:
     {{- with $pg.storage.storageClass }}
     storageClass: {{ . }}
     {{- end }}
+  postgresql:
+    parameters:
+      max_connections: {{ .Values.postgresql.maxConnections | quote }}
   resources: {{- toYaml $pg.resources | nindent 4 }}
 {{- end }}

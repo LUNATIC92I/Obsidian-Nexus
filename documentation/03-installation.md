@@ -187,9 +187,9 @@ After changing a model, create a revision with `alembic revision --autogenerate 
 
 ### Backups
 
-* PostgreSQL: `docker compose exec postgres pg_dump -U onx onx > onx.sql`
-* MinIO: `mc mirror` of the evidence bucket. Object lock keeps objects immutable for the retention period.
-* OpenSearch can be rebuilt from PostgreSQL; it is a search mirror.
+`scripts/backup.sh <directory>` and `scripts/restore.sh <backup> --yes` (PostgreSQL dump, evidence
+bucket, API data volume, checksums; OpenSearch is rebuilt from PostgreSQL on restore). Details, the
+restore test and the production checklist are in [04-operations.md](04-operations.md).
 
 ## 3. Kubernetes
 

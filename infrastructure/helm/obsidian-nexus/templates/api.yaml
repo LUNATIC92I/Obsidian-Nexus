@@ -24,7 +24,11 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports: [{ containerPort: 8000, name: http }]
           {{- include "onx.appEnv" . | nindent 10 }}
-          readinessProbe: { httpGet: { path: /api/health, port: http }, periodSeconds: 10 }
+            - { name: FORWARDED_ALLOW_IPS, value: {{ .Values.api.forwardedAllowIps | quote }} }
+            - { name: ONX_DB_POOL_SIZE, value: {{ .Values.api.dbPoolSize | quote }} }
+            - { name: ONX_DB_MAX_OVERFLOW, value: {{ .Values.api.dbPoolSize | quote }} }  # event ingestion uses two
+          # ready: database and Redis answer; alive: the process answers (a database outage does not restart pods)
+          readinessProbe: { httpGet: { path: /api/ready, port: http }, periodSeconds: 10, timeoutSeconds: 5 }
           livenessProbe: { httpGet: { path: /api/health, port: http }, initialDelaySeconds: 30, periodSeconds: 20 }
           startupProbe: { httpGet: { path: /api/health, port: http }, periodSeconds: 5, failureThreshold: 60 }  # first start migrates the schema
           resources: {{- toYaml .Values.api.resources | nindent 12 }}

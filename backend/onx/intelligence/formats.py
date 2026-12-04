@@ -8,6 +8,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 
+from onx.core import csvsafe
 from onx.intelligence.ioc import extract, normalize
 
 # Simple STIX patterns: [ipv4-addr:value = '1.2.3.4'] OR [file:hashes.'SHA-256' = '...']
@@ -178,6 +179,7 @@ def export_csv(indicators: list) -> str:
     w.writerow(["type", "value", "risk_score", "severity", "confidence", "status", "tlp", "tags", "threat_actor",
                 "malware_family", "first_seen", "last_seen", "valid_until", "sources"])
     for i in indicators:
-        w.writerow([i.ioc_type, i.value, i.risk_score, i.severity, i.confidence, i.status, i.tlp, ";".join(i.tags or []),
-                    i.threat_actor, i.malware_family, i.first_seen, i.last_seen, i.valid_until or "", ";".join(i.sources or [])])
+        w.writerow(csvsafe.row([i.ioc_type, i.value, i.risk_score, i.severity, i.confidence, i.status, i.tlp, ";".join(i.tags or []),
+                                i.threat_actor, i.malware_family, i.first_seen, i.last_seen, i.valid_until or "",
+                                ";".join(i.sources or [])]))
     return buf.getvalue()

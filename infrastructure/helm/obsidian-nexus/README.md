@@ -42,7 +42,19 @@ unreadable. Keep a copy of it outside the cluster.
 
 * `postgresql.mode`, `redis.mode` and `storage.backend` must be one of the documented values.
 * External PostgreSQL or Redis needs its URL in `secrets.values` or an existing Secret.
-* `config` takes non-secret `ONX_*` settings only; secret keys and `ONX_SANDBOX` are refused.
+* `config` takes non-secret `ONX_*` settings only; secret keys (including `ONX_METRICS_TOKEN`) and
+  `ONX_SANDBOX` are refused.
+* The database connections the api and worker pools can open (`api.replicas` x 2 x `api.dbPoolSize`,
+  plus `worker.replicas` x `worker.processes` x (`worker.threads` + 3)) must stay 10 under
+  `postgresql.maxConnections`, which the chart also sets on the CloudNativePG cluster.
+
+## Probes and proxies
+
+The api's readiness probe is `/api/ready` (database and Redis), its liveness probe `/api/health`
+(process only), so a database outage takes pods out of the Service without restarting them.
+`api.forwardedAllowIps` lists who may set `X-Forwarded-For`; the default `*` relies on the
+NetworkPolicy letting only the ingress controller reach the api. Metrics and operations are
+described in `documentation/04-operations.md`.
 
 ## NetworkPolicies
 

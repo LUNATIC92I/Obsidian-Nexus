@@ -25,7 +25,7 @@ data:
   {{- end }}
   {{- range $k, $val := $v.config }}
   {{- if not (hasPrefix "ONX_" $k) }}{{ fail (printf "config key %s must start with ONX_" $k) }}{{ end }}
-  {{- if has $k (list "ONX_SANDBOX" "ONX_SECRET_KEY" "ONX_SECRETS_KEY" "ONX_DATABASE_URL" "ONX_REDIS_URL" "ONX_S3_SECRET_KEY" "ONX_LLM_API_KEY" "ONX_BOOTSTRAP_ADMIN_PASSWORD" "ONX_OIDC_CLIENT_SECRET") }}
+  {{- if has $k (list "ONX_SANDBOX" "ONX_SECRET_KEY" "ONX_SECRETS_KEY" "ONX_DATABASE_URL" "ONX_REDIS_URL" "ONX_S3_SECRET_KEY" "ONX_LLM_API_KEY" "ONX_BOOTSTRAP_ADMIN_PASSWORD" "ONX_OIDC_CLIENT_SECRET" "ONX_METRICS_TOKEN") }}
   {{- fail (printf "%s cannot be set in config: secrets go in the Secret, and the sandbox is not available on Kubernetes" $k) }}
   {{- end }}
   {{ $k }}: {{ $val | quote }}

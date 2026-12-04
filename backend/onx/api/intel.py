@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from onx.api.common import get_or_404, to_dict
 from onx.api.deps import Principal, require
-from onx.core import audit
+from onx.core import audit, netguard
 from onx.core.control import get_setting
 from onx.db import get_db
 from onx.intelligence import formats
@@ -236,6 +236,11 @@ def feeds(p: Principal = Depends(require("intel:read")), db: Session = Depends(g
 
 @router.post("/feeds", status_code=201)
 def create_feed(body: FeedIn, p: Principal = Depends(require("intel:write")), db: Session = Depends(get_db)):
+    if body.url:
+        try:
+            netguard.check_url(body.url)
+        except netguard.BlockedDestination as e:
+            raise HTTPException(422, str(e)) from e
     f = IntelFeed(**body.model_dump())
     db.add(f)
     db.commit()
@@ -256,16 +261,13 @@ def pull_feed(fid: int, p: Principal = Depends(require("intel:execute")), db: Se
     if not f.url:
         raise HTTPException(422, "feed has no URL")
     try:
-        r = httpx.get(f.url, timeout=30, follow_redirects=False)
-        r.raise_for_status()
-        if len(r.content) > MAX_IMPORT:
-            raise HTTPException(413, "feed too large")
+        r = netguard.fetch(f.url, MAX_IMPORT)  # checked again: what the name resolves to can change after creation
         items = {"stix": formats.import_stix, "misp": formats.import_misp, "csv": formats.import_csv, "text": formats.import_text}[f.feed_type](r.text)
         for it in items:
             it["confidence"] = it.get("confidence") or f.default_confidence
         res = upsert(db, items, f"feed:{f.name}", f.default_ttl_days, f.tlp, actor=p.name)
         f.last_status, f.indicator_count = f"ok: {res['created']} new, {res['updated']} updated", f.indicator_count + res["created"]
-    except (httpx.HTTPError, ValueError, json.JSONDecodeError) as e:
+    except (httpx.HTTPError, ValueError, json.JSONDecodeError) as e:  # BlockedDestination is a ValueError
         f.last_status, res = f"error: {e}"[:255], {"error": str(e)}
     f.last_pull = utcnow()
     db.commit()

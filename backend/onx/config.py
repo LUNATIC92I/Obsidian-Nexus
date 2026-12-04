@@ -50,6 +50,7 @@ class Settings:
     llm_api_key: str | None = field(default_factory=lambda: _env("LLM_API_KEY"))
     llm_model: str | None = field(default_factory=lambda: _env("LLM_MODEL"))
     llm_max_tokens_per_run: int = field(default_factory=lambda: int(_env("LLM_MAX_TOKENS_PER_RUN", "60000")))
+    feed_private_hosts: str | None = field(default_factory=lambda: _env("FEED_PRIVATE_HOSTS"))  # internal feed servers allowed
     geoip_db: str | None = field(default_factory=lambda: _env("GEOIP_DB"))
     rate_limit_per_minute: int = field(default_factory=lambda: int(_env("RATE_LIMIT_PER_MINUTE", "240")))
     login_rate_limit_per_minute: int = field(default_factory=lambda: int(_env("LOGIN_RATE_LIMIT", "10")))

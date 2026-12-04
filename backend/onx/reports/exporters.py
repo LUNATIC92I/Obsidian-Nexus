@@ -7,6 +7,7 @@ import html
 import io
 import json
 
+from onx.core import csvsafe
 from onx.models import Report
 
 BRAND = "OBSIDIAN NEXUS"
@@ -28,19 +29,23 @@ def to_json(r: Report) -> bytes:
 def to_csv(r: Report) -> bytes:
     buf = io.StringIO()
     w = csv.writer(buf)
+
+    def put(values):  # every cell neutralised against spreadsheet formulas
+        w.writerow(csvsafe.row(values))
+
     for s in r.content.get("sections", []):
-        w.writerow([f"## {s['title']}"])
+        put([f"## {s['title']}"])
         if s["type"] == "table" and s["data"]:
             cols = list(s["data"][0].keys())
-            w.writerow(cols)
+            put(cols)
             for row in s["data"]:
-                w.writerow([_cell(row.get(c)) for c in cols])
+                put([_cell(row.get(c)) for c in cols])
         elif s["type"] in {"kv", "code"}:
             for k, v in (s["data"] or {}).items():
-                w.writerow([k, _cell(v)])
+                put([k, _cell(v)])
         else:
-            w.writerow([_cell(s["data"])])
-        w.writerow([])
+            put([_cell(s["data"])])
+        put([])
     return buf.getvalue().encode()
 
 

@@ -235,5 +235,6 @@ def purge_events(db: Session, force: bool = False) -> int:
     cutoff = (now - timedelta(days=max(days, 1))).replace(tzinfo=None)
     n = db.execute(sa_delete(SecurityEvent).where(SecurityEvent.ts < cutoff)).rowcount or 0
     db.commit()
+    eventstore.delete_before(cutoff.isoformat())
     put_setting(db, "retention.last_run", {"ts": now.isoformat(), "purged": n, "days": days}, "system")
     return n

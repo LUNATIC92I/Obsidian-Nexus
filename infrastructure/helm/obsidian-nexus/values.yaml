@@ -11,6 +11,11 @@ host: onx.example.internal   # public host name: used for the Ingress and the al
 
 api:
   replicas: 2
+  # requests processed at once per pod, one database connection each (ONX_DB_POOL_SIZE; the overflow doubles it)
+  dbPoolSize: 10
+  # addresses whose X-Forwarded-For is trusted. "*" is safe only while the NetworkPolicy lets nothing but the
+  # ingress controller reach the API; otherwise give the controller's pod CIDR.
+  forwardedAllowIps: "*"
   resources:
     requests: { cpu: 250m, memory: 384Mi }
     limits: { cpu: "2", memory: 1Gi }
@@ -50,6 +55,8 @@ postgresql:
   # cloudnativepg: the chart creates a CloudNativePG Cluster (operator must be installed) and reads
   # the connection URI from the Secret the operator generates.
   mode: cloudnativepg
+  # connections the server accepts: the chart refuses to render when api and worker pools could exceed it (minus 10)
+  maxConnections: 100
   cloudnativepg:
     instances: 2
     storage: { size: 20Gi, storageClass: "" }
