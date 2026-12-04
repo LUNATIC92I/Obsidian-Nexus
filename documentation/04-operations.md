@@ -214,6 +214,19 @@ for the database:
   `ONX_PITR_SYNC_SECONDS` (60), and never deletes anything remotely. The default target is a bucket
   on the local MinIO: it does **not** survive the loss of the host. Set `ONX_PITR_S3_*` to a bucket in
   another site or provider, with a lifecycle rule or object lock for retention.
+  * The archive is stored under `clusters/<system identifier>/`. A rebuilt host starts a new, empty
+    database whose WAL file names repeat the old ones, and must not overwrite the archive it is
+    about to restore from.
+  * `scripts/backup.sh` also copies each complete backup there, under `complete/`, and checks the
+    object count. Set `ONX_BACKUP_OFFSITE=false` to skip it.
+
+**Data loss window.** Measured on the lab stack:
+* A write reached the local archive 33 s and 61 s later in two probes. Once, a segment closed
+  2 min 50 s after its last write.
+* The off-site copy adds up to `ONX_PITR_SYNC_SECONDS` (60 s).
+
+Losing the host therefore loses the last 1 to 4 minutes of database writes. It also loses the
+evidence and API data written since the last complete backup.
 
 All three report to Prometheus through the node exporter, and alerts fire when one stops.
 
@@ -232,6 +245,37 @@ The restore:
 5. Takes a new base backup at once, on the new time line.
 
 Evidence objects and the API data volume are not rolled back; use `scripts/restore.sh` for those.
+
+**Loss of the host.** On a new host, use the repository and the same `.env` (`ONX_SECRETS_KEY` above
+all). Start the stack, then run:
+
+```sh
+scripts/disaster-recover.sh /srv/restore --yes
+```
+
+It takes everything from the off-site bucket:
+1. Fetches the newest complete backup and checks its manifest (`scripts/fetch-backup.sh`).
+2. Restores the evidence, the API data volume and the database dump (`scripts/restore.sh`).
+3. Replays the database's continuous archive on top of the dump, up to the last segment that
+   reached the bucket (`pitr-restore.sh --target latest --from-offsite`).
+
+**Disaster recovery drill.** The off-site site was a separate MinIO, outside the Compose project.
+1. A complete backup was copied there (481 of 481 files).
+2. After it, 50 events and marker rows were written.
+3. Every volume was deleted: database, archive, local MinIO, API data and local backups.
+4. A fresh stack was started with the same `.env`. Its empty database sent its own archive to a
+   separate prefix, so the original archive was left intact.
+5. `scripts/disaster-recover.sh` ran from the off-site bucket alone, in 115 seconds.
+
+Results:
+* The dump held 472,687 events. Replaying the archive brought back the 50 written after it,
+  472,737 in all, the same as before the loss.
+* The audit log, users, evidence records and marker rows were identical, including three rows
+  written 6 minutes after the backup.
+* The administrator signed in with the old password.
+* An evidence file downloaded with its recorded SHA-256.
+* The stored connector secret decrypted.
+* The archive continued under the original cluster identifier, with a new base backup at once.
 
 **Test result.** The drill ran on the Compose lab stack with 472,600 events.
 1. A marker row was written, the target time noted (10:46:56), and a second marker written.

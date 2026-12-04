@@ -102,8 +102,8 @@ Last update: 2026-12-03. Version 1.0.0.
 2. SAML single sign-on, and per-tenant isolation (one deployment serving several organisations).
 3. Install the Helm chart on a real cluster with the CloudNativePG operator and the Barman Cloud
    plugin, then test a failover and a point-in-time recovery there.
-4. Point the off-site copy (`ONX_PITR_S3_*`) at a bucket in another site, and copy the complete
-   backups and the evidence bucket there too.
+4. Point the off-site copy (`ONX_PITR_S3_*`) at a bucket in another site or provider, with
+   retention set on the bucket. The disaster recovery procedure has been tested against a stand-in.
 
 ## Problems encountered and limits
 
@@ -220,6 +220,7 @@ Last update: 2026-12-03. Version 1.0.0.
 | Alerting drills (Compose, monitoring overlay, local webhook receiver) | Redis stopped: RedisDown notified after 1 min 54 s, OnxDependencyDown after 2 min 50 s, both resolved after restart. Worker stopped with a queued job: OnxWorkerStalled notified at 15 min (10 min threshold + 5 min). Emergency stop and a host disk at 12 % free notified. Grafana dashboard showed every panel with data |
 | Alert rules | `promtool test rules`: API down, worker stalled, one replica losing Redis, error rate, backup age, base backup failure, WAL archiving failures, no backup ever recorded |
 | Point-in-time recovery | 472,600 events deleted on purpose, then `pitr-restore.sh` to 3 seconds before: all events back in PostgreSQL and OpenSearch, the later marker row absent, 69 s, new time line with an immediate base backup |
+| Loss of the host (Compose) | Complete backup and database archive copied to a separate MinIO; all volumes and local backups deleted; fresh stack; `disaster-recover.sh` from the off-site bucket alone in 115 s: 472,737 events (50 more than the dump, from the WAL archive), audit log, users, evidence records and marker rows identical; evidence SHA-256 matched; old admin password and connector secret worked. Data loss window measured at 1 to 4 minutes |
 | Audit chain under concurrency | 8 threads x 10 appends on PostgreSQL: one chain (the test fails without the fix). Lab: 300 concurrent ingest requests through the proxy, 88 new entries, no fork |
 | Helm chart, high availability values | Autoscaling, synchronous replication, Barman Cloud backup and monitoring on: 26 resources valid under kubeconform strict, including ObjectStore, ScheduledBackup, ServiceMonitor, PodMonitor and PrometheusRule; inconsistent values refused |
 | Production start-up checks | Placeholder keys, a non-Fernet key, SQLite and demo data were all reported at once and the API refused to start |

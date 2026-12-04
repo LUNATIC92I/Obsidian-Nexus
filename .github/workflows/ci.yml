@@ -134,7 +134,7 @@ jobs:
           docker run -d --name pb --user postgres -e POSTGRES_USER=onx -v pgarchive-ci:/archive -v pgsocket-ci:/var/run/postgresql \
             --tmpfs /textfile:mode=1777 --entrypoint /usr/local/bin/onx-base-backup onx-postgres:ci
           for i in $(seq 1 30); do docker exec pb grep -qx "onx_pitr_base_backup_last_status 1" /textfile/onx_pitr.prom && break; sleep 2; done
-          docker exec pb sh -c 'ls /archive/base/*/base.tar.gz && ls /archive/wal/*.gz && grep -x "onx_pitr_base_backup_last_status 1" /textfile/onx_pitr.prom'
+          docker exec pb sh -c 'ls /archive/base/*/base.tar.gz && ls /archive/wal/*.gz && grep -x "onx_pitr_base_backup_last_status 1" /textfile/onx_pitr.prom && grep -Eqx "[0-9]+" /archive/SYSTEM_ID'
           docker rm -f pg pb
 
   monitoring:

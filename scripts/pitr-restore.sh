@@ -2,18 +2,22 @@
 # Point-in-time recovery of PostgreSQL from the continuous archive (services pitr-backup and postgres).
 #   scripts/pitr-restore.sh --target "2026-12-04 10:30:00" --yes     state of the database at that UTC time
 #   scripts/pitr-restore.sh --target latest --yes                     everything archived (after a disk loss)
-#   add --from-offsite to fetch the archive from the off-site bucket first (when this host's copy is lost)
+#   add --from-offsite to fetch the archive from the off-site bucket first (when this host's copy is lost).
+#   The bucket keeps one archive per database cluster (clusters/<system id>). With several, the one of
+#   the cluster now running here is ignored (a rebuilt host's new, empty database); if more than one
+#   remains, name it with --system-id.
 # Run from the repository, with the same .env. The current data directory is kept in the archive volume
 # (pre-restore-<time>.tar.gz) unless --no-safety-copy. Evidence objects and the API data volume are not
 # rolled back; OpenSearch is rebuilt from the restored database.
 set -eu
-TARGET=""; YES=0; OFFSITE=0; SAFETY=1
+TARGET=""; YES=0; OFFSITE=0; SAFETY=1; SYSID=""
 while [ $# -gt 0 ]; do
   case $1 in
     --target) TARGET=${2:?}; shift 2 ;;
     --yes) YES=1; shift ;;
     --from-offsite) OFFSITE=1; shift ;;
     --no-safety-copy) SAFETY=0; shift ;;
+    --system-id) SYSID=${2:?}; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -33,9 +37,30 @@ $COMPOSE stop nginx api worker pitr-backup pitr-offsite postgres >/dev/null
 
 if [ "$OFFSITE" = 1 ]; then
   echo "fetching the archive from the off-site bucket"
-  $COMPOSE run --rm -T --no-deps -v pgarchive:/restore --entrypoint /bin/sh pitr-offsite -c \
-    'mc alias set pitr "$PITR_S3_URL" "$PITR_S3_ACCESS_KEY" "$PITR_S3_SECRET_KEY" >/dev/null &&
-     mkdir -p /restore/wal /restore/base && mc mirror --quiet --overwrite "pitr/$PITR_S3_BUCKET" /restore'
+  # the image has mc, bash and coreutils only
+  $COMPOSE run --rm -T --no-deps -e SYSID="$SYSID" -v pgarchive:/restore --entrypoint /bin/bash pitr-offsite -c '
+    set -eu
+    mc alias set pitr "$PITR_S3_URL" "$PITR_S3_ACCESS_KEY" "$PITR_S3_SECRET_KEY" >/dev/null
+    names() { mc ls "$1" | while read -r line; do n=${line##* }; echo "${n%/}"; done; }
+    all=$(names "pitr/$PITR_S3_BUCKET/clusters/")
+    current=$(cat /restore/SYSTEM_ID 2>/dev/null || true)
+    if [ -z "$SYSID" ]; then
+      candidates=()
+      for c in $all; do [ "$c" = "$current" ] || candidates+=("$c"); done
+      [ "$(echo $all | wc -w)" -eq 1 ] && candidates=($all)
+      [ "${#candidates[@]}" -eq 1 ] && SYSID=${candidates[0]}
+    fi
+    if [ -z "$SYSID" ] || [[ " $(echo $all) " != *" $SYSID "* ]]; then
+      echo "choose the archive with --system-id; in the bucket:" >&2
+      for c in $all; do echo "  $c  newest base backup: $(names "pitr/$PITR_S3_BUCKET/clusters/$c/base/" | sort | tail -1)" >&2; done
+      exit 1
+    fi
+    echo "  archive of database cluster $SYSID"
+    # this host'"'"'s archive is replaced by the off-site one (the data directory is kept as a safety copy)
+    rm -rf /restore/wal /restore/base && mkdir -p /restore/wal /restore/base
+    mc mirror --quiet --overwrite "pitr/$PITR_S3_BUCKET/clusters/$SYSID" /restore >/dev/null
+    echo "$SYSID" > /restore/SYSTEM_ID
+    echo "  $(ls /restore/base | wc -l) base backups, $(ls /restore/wal | wc -l) WAL files"'
 fi
 
 echo "preparing the data directory from the last base backup before the target"

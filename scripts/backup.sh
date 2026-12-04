@@ -2,7 +2,8 @@
 # Backup of a Docker Compose deployment: PostgreSQL (custom-format dump), the evidence bucket, the API data
 # volume, and a manifest with SHA-256 sums. OpenSearch is not backed up: it is rebuilt from PostgreSQL.
 #   scripts/backup.sh /srv/backups            (run from the repository, with the stack running)
-# Not in the backup: the .env file. Keep ONX_SECRETS_KEY separately; without it the stored connector
+# The backup is also copied to the off-site bucket of the continuous backup (ONX_PITR_S3_*, under complete/),
+# unless ONX_BACKUP_OFFSITE=false. Not in the backup: the .env file. Keep ONX_SECRETS_KEY separately; without it the stored connector
 # credentials cannot be decrypted after a restore.
 set -eu
 DEST=${1:?usage: scripts/backup.sh <directory>}
@@ -37,6 +38,19 @@ echo "API data volume"
 $COMPOSE run --rm -T --no-deps -v "$OUT:/backup" --user 0 --entrypoint /bin/sh api -c 'tar -C /app/data -czf /backup/apidata.tar.gz .'
 
 (cd "$OUT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+if [ "${ONX_BACKUP_OFFSITE:-true}" != false ]; then
+  echo "Off-site copy"
+  # as root: the backup files belong to whoever ran this script
+  # the image has mc and coreutils only; the object count is compared with the local file count
+  $COMPOSE run --rm -T --no-deps --user 0 -e NAME="onx-$STAMP" -v "$OUT:/backup:ro" --entrypoint /bin/bash pitr-offsite -c \
+    'set -eu
+     mc alias set pitr "$PITR_S3_URL" "$PITR_S3_ACCESS_KEY" "$PITR_S3_SECRET_KEY" >/dev/null
+     mc mirror --quiet /backup "pitr/$PITR_S3_BUCKET/complete/$NAME" >/dev/null
+     here=$(mc ls -r /backup | wc -l); there=$(mc ls -r "pitr/$PITR_S3_BUCKET/complete/$NAME" | wc -l)
+     echo "  $there of $here files"; [ "$here" -gt 0 ] && [ "$here" = "$there" ]' \
+    || { echo "off-site copy failed: the backup is only on this host" >&2; exit 1; }
+fi
+
 BYTES=$(du -sk "$OUT" | cut -f1); BYTES=$((BYTES * 1024))
 # exported as onx_backup_last_success_timestamp_seconds: the BackupStale alert fires when backups stop
 $COMPOSE exec -T api python -m onx.manage record-backup --location "$OUT" --bytes "$BYTES" >/dev/null

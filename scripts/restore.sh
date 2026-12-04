@@ -27,7 +27,7 @@ $COMPOSE exec -T postgres pg_restore -U "$PGUSER" -d "$PGDB" --no-owner --exit-o
 echo "Evidence bucket"
 $COMPOSE run --rm -T --no-deps -v "$SRC/objects:/backup:ro" --entrypoint /bin/sh minio-init -c \
   'mc alias set onx http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null &&
-   mc mb --ignore-existing --with-lock "onx/$ONX_S3_BUCKET" >/dev/null && mc mirror --quiet /backup "onx/$ONX_S3_BUCKET"'
+   mc mb --ignore-existing --with-lock "onx/$ONX_S3_BUCKET" >/dev/null && mc mirror --quiet /backup "onx/$ONX_S3_BUCKET" >/dev/null'
 
 echo "API data volume"
 # as the image's user, which owns the volume (the service runs without capabilities: root could not chown)

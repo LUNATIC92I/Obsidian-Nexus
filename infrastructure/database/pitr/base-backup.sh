@@ -61,6 +61,10 @@ prune() {
 }
 
 until pg_isready -q -h /var/run/postgresql -U "$PGUSER"; do sleep 5; done
+# The archive belongs to this database cluster: the off-site copy is kept under its system identifier,
+# so that a new cluster (a rebuilt host) never overwrites the WAL of the one it replaces.
+until sid=$(psql -h /var/run/postgresql -U "$PGUSER" -d postgres -tAc "select system_identifier from pg_control_system()") && [ -n "$sid" ]; do sleep 5; done
+echo "$sid" > /archive/SYSTEM_ID
 rm -rf "$BASE"/*.partial
 while true; do
   last=$(cat "$BASE/.last_success" 2>/dev/null || echo 0)
