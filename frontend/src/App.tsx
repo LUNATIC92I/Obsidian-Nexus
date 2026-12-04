@@ -32,7 +32,7 @@ const P = {
   Settings: lazy(() => import('./pages/Settings')),
 }
 
-function Guard() {
+export function Guard() {
   const { me, loading } = useAuth()
   const loc = useLocation()
   if (loading) return <div className="h-full flex items-center justify-center"><Loading /></div>

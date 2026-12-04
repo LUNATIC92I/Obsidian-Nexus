@@ -88,6 +88,7 @@ ONX_TEST_MIGRATIONS_PG_URL=postgresql+psycopg2://onx:pw@localhost/onx_migrations
 ONX_TEST_REDIS_URL=redis://localhost:6379/0 python -m pytest tests -q
 
 cd frontend && npm ci && npm run build     # type check and production build
+npm test                                    # Vitest: component and client tests (jsdom)
 npm run e2e                                 # Playwright: starts a throwaway API and the built console
 ```
 

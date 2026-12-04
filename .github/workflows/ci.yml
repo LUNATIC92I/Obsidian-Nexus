@@ -60,6 +60,8 @@ jobs:
       - run: npm ci
       - name: Type check and build
         run: npm run build
+      - name: Component and unit tests (Vitest)
+        run: npm test
       - name: Install API for end-to-end tests
         run: pip install -r ../backend/requirements.txt
       - run: npx playwright install --with-deps chromium

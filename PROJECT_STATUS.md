@@ -60,7 +60,7 @@ Last update: 2026-12-03. Version 1.0.0.
 * `docker-compose.sandbox.yml` for tool execution; Kubernetes Kustomize base.
 * Docs: README, research matrix, architecture, installation guide.
 * CI (`.github/workflows/ci.yml`): ruff, backend tests on SQLite then on PostgreSQL and Redis,
-  frontend build, Playwright end-to-end tests, image builds, Compose and Kubernetes validation.
+  frontend build, Vitest component tests, Playwright end-to-end tests, image builds, Compose and Kubernetes validation.
 
 ## In progress / partial
 
@@ -77,8 +77,7 @@ Last update: 2026-12-03. Version 1.0.0.
 1. Test the connectors against real tenants or vendor sandboxes. They follow the vendors' public API
    documentation but have only been tested with mocked responses.
 2. OIDC/SAML single sign-on; per-tenant isolation.
-3. Frontend component tests (Vitest) in addition to the Playwright end-to-end tests.
-4. Helm chart or operators for the data services on Kubernetes.
+3. Helm chart or operators for the data services on Kubernetes.
 
 ## Problems encountered and limits
 
@@ -140,6 +139,7 @@ Last update: 2026-12-03. Version 1.0.0.
 | Same suite with `harden.sql` (append-only triggers) | Passed; the database itself refuses audit tampering |
 | Migrations | Models and migrations in sync on SQLite and PostgreSQL; downgrade and upgrade; a Compose database created before migrations was stamped at 0001 with its data kept |
 | Live events | A publisher in another process reaches WebSocket subscribers through Redis; a viewer receives only the topics its role allows |
+| Vitest (jsdom), 20 tests | API client (token refresh shared by parallel requests, sign-out when refresh is refused, no refresh on failed login, error messages), live channel (no reconnection on 4403, backoff otherwise), route guard, chart day filling, severity order, chips. Checked to fail when the 4403 rule or the severity order is broken |
 | Playwright end to end (production build) | Forced password change, 23 pages with their headings and no console or server errors, threat map canvas and DEMO label |
 | Dramatiq worker on Redis | Missions run by the worker; with the worker stopped, a job stays queued, then completes on restart |
 | Reports on PostgreSQL | 8 types x 5 formats = 40 exports, all valid files |
@@ -165,7 +165,7 @@ were run directly with the proxy added.
 * Python: FastAPI, Pydantic 2, SQLAlchemy 2, Alembic, psycopg2, PyJWT, cryptography, Dramatiq, redis, httpx,
   reportlab, python-docx, PyYAML. Optional: boto3 (S3), geoip2, yara-python.
 * Frontend: React 18, TypeScript, Vite, Tailwind, Framer Motion, Recharts, React Flow, MapLibre,
-  Lucide. Tests: Playwright 1.63.
+  Lucide. Tests: Vitest 5 with Testing Library and jsdom, Playwright 1.63.
 * Tool images (pulled on demand): instrumentisto/nmap, projectdiscovery/nuclei,
   projectdiscovery/httpx, projectdiscovery/subfinder, caffix/amass, shamelesscookie/sslscan,
   ghcr.io/zaproxy/zaproxy.
