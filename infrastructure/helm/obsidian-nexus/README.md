@@ -1,0 +1,57 @@
+# Helm chart: obsidian-nexus
+
+Deploys the API, the Dramatiq worker and the console, with an Ingress and NetworkPolicies. The data
+services can be external or created with the release:
+
+| Service | `external` | Created by the chart |
+|---|---|---|
+| PostgreSQL | `ONX_DATABASE_URL` in the Secret | `postgresql.mode: cloudnativepg`: a CloudNativePG `Cluster` (the operator must be installed). The api and worker read the connection URI from the Secret the operator generates |
+| Redis | `ONX_REDIS_URL` in the Secret | `redis.mode: internal`: one Redis with an append-only file on a volume and a generated password |
+| OpenSearch | `opensearch.url` | Not created. `opensearch.enabled: false` stores events in PostgreSQL only |
+| Object storage | `storage.backend: s3` (use object lock) | `storage.backend: local`: a ReadWriteMany volume shared by api and worker |
+
+Schema migrations run when the API starts, under a PostgreSQL advisory lock, so several replicas
+can start together. The tool sandbox is not available on Kubernetes: the chart sets
+`ONX_SANDBOX=disabled` and refuses an override. Run scans from a dedicated host with
+`docker-compose.sandbox.yml`.
+
+## Install
+
+```sh
+# CloudNativePG operator, if PostgreSQL is created by the chart
+kubectl apply --server-side -f \
+  https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.25/releases/cnpg-1.25.1.yaml
+
+# Secret (production). Keys: ONX_SECRET_KEY, ONX_SECRETS_KEY (Fernet key), ONX_BOOTSTRAP_ADMIN_PASSWORD,
+# and ONX_DATABASE_URL / ONX_REDIS_URL / ONX_S3_ACCESS_KEY / ONX_S3_SECRET_KEY / ONX_LLM_API_KEY as needed.
+kubectl create namespace onx
+kubectl -n onx create secret generic onx-secrets --from-env-file=onx-secrets.env
+
+helm install onx infrastructure/helm/obsidian-nexus -n onx \
+  --set host=onx.example.org --set image.registry=registry.example.org \
+  --set secrets.existingSecret=onx-secrets
+```
+
+Without `secrets.existingSecret`, the chart creates the Secret from `secrets.values` and generates
+`ONX_SECRET_KEY` and `ONX_SECRETS_KEY`. Generated keys are kept on upgrade, and the Secret is kept
+when the release is uninstalled: losing `ONX_SECRETS_KEY` makes stored connector credentials
+unreadable. Keep a copy of it outside the cluster.
+
+## Values checked at render time
+
+* `postgresql.mode`, `redis.mode` and `storage.backend` must be one of the documented values.
+* External PostgreSQL or Redis needs its URL in `secrets.values` or an existing Secret.
+* `config` takes non-secret `ONX_*` settings only; secret keys and `ONX_SANDBOX` are refused.
+
+## NetworkPolicies
+
+Ingress to the release's pods is denied by default. Allowed: the ingress controller namespace to
+the api and console; api and worker to Redis; api and worker to PostgreSQL, PostgreSQL instances to
+each other, and the CloudNativePG operator namespace to the instances' status port.
+
+## Validation
+
+CI runs `helm lint`, renders the chart with the default values and with `ci/external-services.yaml`,
+checks that invalid values are refused, and validates the output with kubeconform in strict mode,
+including the CloudNativePG `Cluster` schema. The chart has not been installed on a cluster from
+this repository's tests.

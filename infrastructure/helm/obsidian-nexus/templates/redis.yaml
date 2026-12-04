@@ -1,0 +1,60 @@
+{{- if eq .Values.redis.mode "internal" }}
+{{- $name := include "onx.redisName" . -}}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace $name).data | default dict -}}
+{{- $r := .Values.redis.internal }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+type: Opaque
+data:
+  password: {{ get $old "password" | default (randAlphaNum 32 | b64enc) | quote }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {{- include "onx.selector" (list . "redis") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "onx.selector" (list . "redis") | nindent 8 }}
+    spec:
+      {{- include "onx.podSecurity" 999 | nindent 6 }}
+      containers:
+        - name: redis
+          image: {{ $r.image }}
+          # queue messages must survive a restart: append-only file, fsync every second
+          args: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--requirepass", "$(REDIS_PASSWORD)"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $name }}, key: password } }
+          ports: [{ containerPort: 6379, name: redis }]
+          readinessProbe: { tcpSocket: { port: redis }, periodSeconds: 10 }
+          resources: {{- toYaml $r.resources | nindent 12 }}
+          {{- include "onx.containerSecurity" . | nindent 10 }}
+          volumeMounts: [{ name: data, mountPath: /data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $r.storage.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: { requests: { storage: {{ $r.storage.size }} } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "onx.selector" (list . "redis") | nindent 4 }}
+  ports: [{ port: 6379, targetPort: redis, name: redis }]
+{{- end }}

@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "onx.fullname" . }}-frontend
+  labels: {{- include "onx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: {{ .Values.frontend.replicas }}
+  selector:
+    matchLabels: {{- include "onx.selector" (list . "frontend") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "onx.selector" (list . "frontend") | nindent 8 }}
+    spec:
+      {{- include "onx.podSecurity" 101 | nindent 6 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: frontend
+          image: {{ include "onx.image" (list . .Values.image.frontend) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{ containerPort: 8080, name: http }]
+          readinessProbe: { httpGet: { path: /, port: http }, periodSeconds: 10 }
+          resources: {{- toYaml .Values.frontend.resources | nindent 12 }}
+          {{- include "onx.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: cache, mountPath: /var/cache/nginx }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: cache, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "onx.fullname" . }}-frontend
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "onx.selector" (list . "frontend") | nindent 4 }}
+  ports: [{ port: 8080, targetPort: http, name: http }]

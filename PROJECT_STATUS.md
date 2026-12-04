@@ -57,10 +57,12 @@ Last update: 2026-12-03. Version 1.0.0.
 * `docker-compose.yml` with PostgreSQL, Redis, OpenSearch, MinIO with object lock, API, worker,
   frontend and an Nginx TLS edge. Containers are read-only with dropped capabilities, and the
   backend network is internal.
-* `docker-compose.sandbox.yml` for tool execution; Kubernetes Kustomize base.
+* `docker-compose.sandbox.yml` for tool execution; Kubernetes Kustomize base; Helm chart with optional
+  PostgreSQL (CloudNativePG `Cluster`) and Redis, render-time value checks and NetworkPolicies.
 * Docs: README, research matrix, architecture, installation guide.
 * CI (`.github/workflows/ci.yml`): ruff, backend tests on SQLite then on PostgreSQL and Redis,
-  frontend build, Vitest component tests, Playwright end-to-end tests, image builds, Compose and Kubernetes validation.
+  frontend build, Vitest component tests, Playwright end-to-end tests, image builds, Compose,
+  Kustomize and Helm validation.
 
 ## In progress / partial
 
@@ -70,14 +72,14 @@ Last update: 2026-12-03. Version 1.0.0.
 | Forcepoint, Varonis | Ingest only (syslog/CEF), no API polling |
 | HexStrike AI, PentAGI connectors | Partial: connection test only; ONX runs its own tools through its gateway, and tasks are not yet delegated to these servers |
 | CAIRN (Cisco Talos) | Planned: no public API is available, so the connector is an extension point and is shown as "not available" |
-| Kubernetes | Manifests validated, not applied to a cluster; the tool sandbox is not supported on Kubernetes |
+| Kubernetes | Helm chart (with optional CloudNativePG PostgreSQL and Redis) and Kustomize base validated, not installed on a cluster; the tool sandbox is not supported on Kubernetes |
 
 ## To develop next
 
 1. Test the connectors against real tenants or vendor sandboxes. They follow the vendors' public API
    documentation but have only been tested with mocked responses.
 2. OIDC/SAML single sign-on; per-tenant isolation.
-3. Helm chart or operators for the data services on Kubernetes.
+3. Install the Helm chart on a real cluster with the CloudNativePG operator (see Tests performed).
 
 ## Problems encountered and limits
 
@@ -113,6 +115,10 @@ Last update: 2026-12-03. Version 1.0.0.
 * The audit tamper test assumed the database allows updates; it now accepts the trigger refusal.
 * The development secret key is random at each start when `ONX_SECRET_KEY` is unset, so sessions
   end on restart (by design).
+* A k3s cluster run in Docker here could not start any pod (the container runtime cannot create
+  nested containers in this environment), so the Helm chart was validated statically only.
+* The attack surface labelled PostgreSQL services as "mysql" (a wrong service alias). Fixed, with a
+  PostgreSQL task of its own.
 * The threat map shows only events with coordinates unless a GeoLite2 database is configured.
 
 ### Console review (from screenshots)
@@ -134,12 +140,13 @@ Last update: 2026-12-03. Version 1.0.0.
 | Test | Result |
 |---|---|
 | Lint (`ruff check`, rules E, F, W, I, B, UP, S, SIM, RUF, PIE, PERF) | Clean |
-| Backend suite, SQLite | 68 passed, 1 skipped (needs Redis) |
+| Backend suite, SQLite | 69 passed, 1 skipped (needs Redis) |
 | Backend suite on PostgreSQL 16 and Redis, with PostgreSQL migration tests | 68 passed |
 | Same suite with `harden.sql` (append-only triggers) | Passed; the database itself refuses audit tampering |
 | Migrations | Models and migrations in sync on SQLite and PostgreSQL; downgrade and upgrade; a Compose database created before migrations was stamped at 0001 with its data kept |
 | Live events | A publisher in another process reaches WebSocket subscribers through Redis; a viewer receives only the topics its role allows |
 | Vitest (jsdom), 20 tests | API client (token refresh shared by parallel requests, sign-out when refresh is refused, no refresh on failed login, error messages), live channel (no reconnection on 4403, backoff otherwise), route guard, chart day filling, severity order, chips. Checked to fail when the 4403 rule or the severity order is broken |
+| Helm chart | `helm lint`; rendering with default values, with all services external and with a lab Secret; invalid values refused; 40 rendered resources valid under kubeconform strict, including the CloudNativePG `Cluster` schema; the generated `ONX_SECRETS_KEY` accepted by Fernet |
 | Playwright end to end (production build) | Forced password change, 23 pages with their headings and no console or server errors, threat map canvas and DEMO label |
 | Dramatiq worker on Redis | Missions run by the worker; with the worker stopped, a job stays queued, then completes on restart |
 | Reports on PostgreSQL | 8 types x 5 formats = 40 exports, all valid files |

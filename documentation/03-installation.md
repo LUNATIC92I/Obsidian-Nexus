@@ -162,6 +162,13 @@ After changing a model, create a revision with `alembic revision --autogenerate 
 
 ## 3. Kubernetes
 
+Two options:
+
+* Helm chart `infrastructure/helm/obsidian-nexus`: application tier plus, if wanted, PostgreSQL
+  through the CloudNativePG operator and a Redis with persistence. See its README for values and
+  install steps.
+* Kustomize base `infrastructure/kubernetes`, described below, for the application tier only.
+
 `infrastructure/kubernetes` contains a Kustomize base for the application tier (api, worker,
 frontend, ingress). PostgreSQL, Redis, OpenSearch and S3 are expected as managed services or
 operators; set their addresses in `config.yaml` and the secrets in a Secret named `onx-secrets`

@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "onx.fullname" . }}-worker
+  labels: {{- include "onx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels: {{- include "onx.selector" (list . "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "onx.selector" (list . "worker") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- include "onx.podSecurity" 10001 | nindent 6 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ include "onx.image" (list . .Values.image.api) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["dramatiq", "onx.worker", "--processes", {{ .Values.worker.processes | quote }}, "--threads", {{ .Values.worker.threads | quote }}, "--queues", "onx"]
+          {{- include "onx.appEnv" . | nindent 10 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          {{- include "onx.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: data, mountPath: /app/data }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 512Mi } }
+        {{- include "onx.appVolumes" . | nindent 8 }}

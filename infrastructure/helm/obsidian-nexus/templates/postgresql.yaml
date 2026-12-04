@@ -1,0 +1,20 @@
+{{- if eq .Values.postgresql.mode "cloudnativepg" }}
+{{- $pg := .Values.postgresql.cloudnativepg }}
+# PostgreSQL managed by the CloudNativePG operator (https://cloudnative-pg.io), installed separately.
+# The operator creates the Secret <cluster>-app whose "uri" key the api and worker read.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "onx.pgCluster" . }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  instances: {{ $pg.instances }}
+  bootstrap:
+    initdb: { database: onx, owner: onx }
+  storage:
+    size: {{ $pg.storage.size }}
+    {{- with $pg.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  resources: {{- toYaml $pg.resources | nindent 4 }}
+{{- end }}

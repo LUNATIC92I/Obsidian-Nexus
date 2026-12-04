@@ -1,0 +1,20 @@
+OBSIDIAN NEXUS {{ .Chart.AppVersion }} is deployed as {{ include "onx.fullname" . }}.
+
+Console: https://{{ .Values.host }}
+{{- if not .Values.secrets.existingSecret }}
+
+The chart created the Secret {{ include "onx.secretName" . }} (lab mode). For production, create
+the Secret yourself and set secrets.existingSecret.
+{{- end }}
+{{- if eq .Values.postgresql.mode "cloudnativepg" }}
+
+PostgreSQL: CloudNativePG Cluster {{ include "onx.pgCluster" . }}. The api waits for it; check with
+  kubectl -n {{ .Release.Namespace }} get cluster {{ include "onx.pgCluster" . }}
+{{- end }}
+
+First sign-in: user "admin" with ONX_BOOTSTRAP_ADMIN_PASSWORD, or the generated password printed in
+the api log at first start:
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "onx.fullname" . }}-api | grep "Initial admin password"
+The password must be changed at first sign-in.
+
+Tool execution is disabled on Kubernetes. Run scans from a dedicated host with docker-compose.sandbox.yml.

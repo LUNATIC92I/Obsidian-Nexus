@@ -1,0 +1,32 @@
+{{- $v := .Values -}}
+{{- if not (has $v.postgresql.mode (list "external" "cloudnativepg")) }}{{ fail "postgresql.mode must be external or cloudnativepg" }}{{ end }}
+{{- if not (has $v.redis.mode (list "external" "internal")) }}{{ fail "redis.mode must be external or internal" }}{{ end }}
+{{- if not (has $v.storage.backend (list "s3" "local")) }}{{ fail "storage.backend must be s3 or local" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "onx.fullname" . }}-config
+  labels: {{- include "onx.labels" . | nindent 4 }}
+data:
+  ONX_ENV: production
+  ONX_QUEUE_BACKEND: dramatiq
+  ONX_AUTO_MIGRATE: "true"   # schema migrations run at start under a PostgreSQL advisory lock
+  ONX_CORS_ORIGINS: {{ printf "https://%s" $v.host | quote }}
+  # running tool containers from a pod would need a container runtime socket: not offered on Kubernetes
+  ONX_SANDBOX: disabled
+  ONX_EVENT_STORE: {{ ternary "opensearch" "sql" $v.opensearch.enabled }}
+  {{- if $v.opensearch.enabled }}
+  ONX_OPENSEARCH_URL: {{ $v.opensearch.url | quote }}
+  {{- end }}
+  ONX_STORAGE_BACKEND: {{ $v.storage.backend }}
+  {{- if eq $v.storage.backend "s3" }}
+  ONX_S3_ENDPOINT: {{ $v.storage.s3.endpoint | quote }}
+  ONX_S3_BUCKET: {{ $v.storage.s3.bucket | quote }}
+  {{- end }}
+  {{- range $k, $val := $v.config }}
+  {{- if not (hasPrefix "ONX_" $k) }}{{ fail (printf "config key %s must start with ONX_" $k) }}{{ end }}
+  {{- if has $k (list "ONX_SANDBOX" "ONX_SECRET_KEY" "ONX_SECRETS_KEY" "ONX_DATABASE_URL" "ONX_REDIS_URL" "ONX_S3_SECRET_KEY" "ONX_LLM_API_KEY" "ONX_BOOTSTRAP_ADMIN_PASSWORD") }}
+  {{- fail (printf "%s cannot be set in config: secrets go in the Secret, and the sandbox is not available on Kubernetes" $k) }}
+  {{- end }}
+  {{ $k }}: {{ $val | quote }}
+  {{- end }}

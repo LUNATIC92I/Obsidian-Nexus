@@ -1,0 +1,10 @@
+# Values used by CI: every data service external, local shared storage, no Ingress TLS or NetworkPolicy.
+secrets: { existingSecret: onx-secrets }
+postgresql: { mode: external }
+redis: { mode: external }
+opensearch: { enabled: false }
+storage: { backend: local, local: { storageClass: nfs } }
+ingress: { tlsSecret: "" }
+networkPolicy: { enabled: false }
+image: { registry: "", api: { tag: "1.0.1" } }
+config: { ONX_LLM_PROVIDER: ollama, ONX_LLM_BASE_URL: "http://ollama.ai.svc:11434" }

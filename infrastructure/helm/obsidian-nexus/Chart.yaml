@@ -1,0 +1,8 @@
+apiVersion: v2
+name: obsidian-nexus
+description: OBSIDIAN NEXUS security operations platform (API, worker, console), with optional PostgreSQL and Redis.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.25.0-0"
+keywords: [security, soc, threat-intelligence]

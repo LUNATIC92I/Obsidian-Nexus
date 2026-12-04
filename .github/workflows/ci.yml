@@ -98,3 +98,20 @@ jobs:
         run: |
           kubectl kustomize infrastructure/kubernetes > rendered.yaml
           docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.31.0 - < rendered.yaml
+      - uses: azure/setup-helm@v4
+        with: { version: v3.16.3 }
+      - name: Lint, render and validate the Helm chart
+        run: |
+          chart=infrastructure/helm/obsidian-nexus
+          helm lint "$chart"
+          helm template onx "$chart" -n onx > chart-default.yaml
+          helm template onx "$chart" -n onx -f "$chart/ci/external-services.yaml" > chart-external.yaml
+          # invalid values must be refused
+          for bad in "postgresql.mode=external" "config.ONX_SANDBOX=docker" "redis.mode=none"; do
+            if helm template onx "$chart" --set "$bad" > /dev/null 2>&1; then echo "accepted invalid value $bad"; exit 1; fi
+          done
+          for f in chart-default.yaml chart-external.yaml; do
+            docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.31.0 \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' - < "$f"
+          done

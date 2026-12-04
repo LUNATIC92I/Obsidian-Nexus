@@ -263,3 +263,15 @@ def test_subdomain_parser_formats():
         "192.0.2.0/24 (Netblock) --> contains --> 192.0.2.7 (IPAddress)\n", "example.com")
     assert amass["subdomains"] == ["example.com", "www.example.com"]
     assert amass["related_hosts"] == ["ns1.provider.example.net"]
+
+
+def test_attack_surface_keeps_postgresql_distinct():
+    from onx.pentest.planner import attack_surface
+
+    nmap = {"hosts": [{"ip": "192.0.2.5", "hostnames": [], "os": "", "ports": [
+        {"port": 5432, "protocol": "tcp", "service": "postgresql", "product": "PostgreSQL DB", "version": "16.2", "cpe": []},
+        {"port": 3306, "protocol": "tcp", "service": "mysql", "product": "MySQL", "version": "8.0", "cpe": []}]}]}
+    surface = attack_surface(nmap)
+    hosts = surface["hosts"] if isinstance(surface, dict) and "hosts" in surface else surface
+    services = {s["port"]: s["service"] for h in (hosts.values() if isinstance(hosts, dict) else hosts) for s in h["services"]}
+    assert services == {5432: "postgresql", 3306: "mysql"}

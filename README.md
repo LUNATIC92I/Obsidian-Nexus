@@ -14,7 +14,7 @@ products. See `documentation/01-research-and-feature-matrix.md`.
 |---|---|
 | `backend/` | FastAPI API (`onx/`), Dramatiq worker, 11 agents, tool gateway, tests |
 | `frontend/` | React + TypeScript console, 23 pages |
-| `infrastructure/` | Nginx edge config, database SQL, Kubernetes manifests |
+| `infrastructure/` | Nginx edge config, database SQL, Kubernetes manifests (Kustomize) and Helm chart |
 | `docker-compose.yml` | Full stack: PostgreSQL, Redis, OpenSearch, MinIO (S3), API, worker, frontend, Nginx |
 | `docker-compose.sandbox.yml` | Optional override that lets the worker run security tools in containers |
 | `documentation/` | Research matrix, architecture, installation guide |

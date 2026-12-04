@@ -1,0 +1,16 @@
+{{- if eq .Values.storage.backend "local" }}
+# Evidence and report objects shared by the api and the worker: needs a ReadWriteMany storage class.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "onx.fullname" . }}-objects
+  labels: {{- include "onx.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteMany]
+  {{- with .Values.storage.local.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ .Values.storage.local.size }} } }
+{{- end }}
