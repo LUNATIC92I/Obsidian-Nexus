@@ -35,35 +35,42 @@ function Account() {
   useEffect(() => { if (s?.otpauth_uri) QRCode.toDataURL(s.otpauth_uri, { margin: 1, width: 180, color: { dark: '#dfe4ea', light: '#0a0d12' } }).then(setQr) }, [s])
   return (
     <div className="grid xl:grid-cols-3 gap-4">
+      {me?.auth_source === 'oidc' ? (
+        <Panel title="Sign-in" className="xl:col-span-2">
+          <p className="text-[12.5px] text-graphite-200">This account signs in through the organisation's identity provider. Its password, multi-factor
+            authentication and role are managed there; the role is updated at each sign-in.</p>
+        </Panel>
+      ) : <>
       <Panel title="Change password">
-        <div className="space-y-2">
-          <Field label="Current password"><input className="input" type="password" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></Field>
-          <Field label="New password"><input className="input" type="password" autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></Field>
-          <Field label="Confirm"><input className="input" type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></Field>
-          <p className="text-[11px] text-graphite-400">At least 12 characters with three of: lowercase, uppercase, digit, symbol. Other sessions are revoked.</p>
-          <ErrorBox error={chg.error} />{chg.result ? <Note>Password changed.</Note> : null}
-          <Busy busy={chg.busy} className="btn-primary" onClick={() => chg.run()}><KeyRound size={14} />Change</Busy>
-        </div>
-      </Panel>
-      <Panel title="Multi-factor authentication (TOTP)">
-        {me?.mfa_enabled ? (
-          <div className="space-y-2"><div className="flex items-center gap-2 text-ok"><ShieldCheck size={15} />MFA is enabled.</div>
-            <Field label="Enter a current code to disable"><input className="input mono" value={code} onChange={(e) => setCode(e.target.value)} /></Field>
-            <ErrorBox error={disable.error} /><Busy busy={disable.busy} className="btn-ghost" onClick={() => disable.run()}>Disable MFA</Busy></div>
-        ) : (
           <div className="space-y-2">
-            {!s && <Busy busy={setup.busy} className="btn-primary" onClick={() => setup.run()}>Set up MFA</Busy>}
-            {s && <>
-              <p className="text-[12.5px] text-graphite-200">Scan the code with an authenticator app (any RFC 6238 TOTP app), then enter the 6-digit code.</p>
-              {qr && <img src={qr} alt="TOTP QR code" className="rounded border border-graphite-700" />}
-              <div className="mono text-[11px] break-all text-graphite-300">secret: {s.secret}</div>
-              <Field label="Code"><input className="input mono tracking-widest" value={code} onChange={(e) => setCode(e.target.value)} /></Field>
-              <ErrorBox error={enable.error} /><Busy busy={enable.busy} className="btn-primary" onClick={() => enable.run()}>Verify and enable</Busy>
-            </>}
-            <ErrorBox error={setup.error} />
+            <Field label="Current password"><input className="input" type="password" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></Field>
+            <Field label="New password"><input className="input" type="password" autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></Field>
+            <Field label="Confirm"><input className="input" type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></Field>
+            <p className="text-[11px] text-graphite-400">At least 12 characters with three of: lowercase, uppercase, digit, symbol. Other sessions are revoked.</p>
+            <ErrorBox error={chg.error} />{chg.result ? <Note>Password changed.</Note> : null}
+            <Busy busy={chg.busy} className="btn-primary" onClick={() => chg.run()}><KeyRound size={14} />Change</Busy>
           </div>
-        )}
-      </Panel>
+        </Panel>
+        <Panel title="Multi-factor authentication (TOTP)">
+          {me?.mfa_enabled ? (
+            <div className="space-y-2"><div className="flex items-center gap-2 text-ok"><ShieldCheck size={15} />MFA is enabled.</div>
+              <Field label="Enter a current code to disable"><input className="input mono" value={code} onChange={(e) => setCode(e.target.value)} /></Field>
+              <ErrorBox error={disable.error} /><Busy busy={disable.busy} className="btn-ghost" onClick={() => disable.run()}>Disable MFA</Busy></div>
+          ) : (
+            <div className="space-y-2">
+              {!s && <Busy busy={setup.busy} className="btn-primary" onClick={() => setup.run()}>Set up MFA</Busy>}
+              {s && <>
+                <p className="text-[12.5px] text-graphite-200">Scan the code with an authenticator app (any RFC 6238 TOTP app), then enter the 6-digit code.</p>
+                {qr && <img src={qr} alt="TOTP QR code" className="rounded border border-graphite-700" />}
+                <div className="mono text-[11px] break-all text-graphite-300">secret: {s.secret}</div>
+                <Field label="Code"><input className="input mono tracking-widest" value={code} onChange={(e) => setCode(e.target.value)} /></Field>
+                <ErrorBox error={enable.error} /><Busy busy={enable.busy} className="btn-primary" onClick={() => enable.run()}>Verify and enable</Busy>
+              </>}
+              <ErrorBox error={setup.error} />
+            </div>
+          )}
+        </Panel>
+      </>}
       <Panel title="Active sessions" bodyClass="p-0">
         <ErrorBox error={sessions.error} />
         {!sessions.data?.length ? <Empty /> : sessions.data.map((x) => (
@@ -96,8 +103,11 @@ function System() {
               ['Jobs', Object.entries(sys.data?.jobs ?? {}).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'], ['Pending approvals', sys.data?.pending_approvals]]} />
             <p className="text-[11px] text-graphite-400 mt-3">Set through ONX_* environment variables (see .env.example); restart required.</p>
           </Panel>
-          <Panel title="Sandbox and language model">
+          <Panel title="Sign-in, sandbox and language model">
             <KV items={[['Sandbox', d.sandbox.mode], ['Tool network', d.sandbox.network], ['Tool timeout', `${d.sandbox.timeout_s}s`], ['Docker CLI', d.sandbox.docker_cli ? 'available' : 'missing'],
+              ['Single sign-on', d.sso?.enabled ? `OIDC, ${d.sso.issuer}` : 'not configured'],
+              ...(d.sso?.enabled ? [['SSO role claim', `${d.sso.role_claim}${d.sso.default_role ? `, default ${d.sso.default_role}` : ', unmapped users refused'}`] as [string, string],
+                ['SSO MFA required', d.sso.require_mfa ? 'yes' : 'no'] as [string, string]] : []),
               ['LLM provider', d.llm.provider], ['LLM model', d.llm.model ?? 'n/a'], ['LLM reachable config', d.llm.available ? 'yes' : 'no'], ['Token budget / run', d.llm.max_tokens_per_run]]} />
           </Panel>
           <Panel title="Emergency controls">

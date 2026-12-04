@@ -1,6 +1,6 @@
-import { Hexagon, Lock } from 'lucide-react'
-import { useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Hexagon, KeyRound, Lock } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Busy, ErrorBox, Field } from '../components/ui'
 import { api, session } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -14,7 +14,10 @@ export default function Login() {
   const [code, setCode] = useState('')
   const [challenge, setChallenge] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
+  const [params] = useSearchParams()
+  const [err, setErr] = useState<string | null>(params.get('sso_error'))
+  const [sso, setSso] = useState<{ enabled: boolean; label: string | null } | null>(null)
+  useEffect(() => { api.get('/auth/oidc/config').then(setSso).catch(() => setSso(null)) }, [])
   if (me) return <Navigate to={loc.state?.from || '/'} replace />
 
   const finish = async (d: { access_token: string; refresh_token: string }) => {
@@ -52,6 +55,11 @@ export default function Login() {
           )}
           <ErrorBox error={err} />
           <Busy busy={busy} className="btn-primary w-full py-2"><Lock size={14} />{challenge ? 'Verify' : 'Sign in'}</Busy>
+          {sso?.enabled && !challenge && (
+            <a className="btn-ghost w-full py-2 justify-center" href={`/api/auth/oidc/login?next=${encodeURIComponent(loc.state?.from || '/')}`}>
+              <KeyRound size={14} />Sign in with {sso.label}
+            </a>
+          )}
         </div>
         <p className="text-[11px] text-graphite-400 mt-5">Access is logged and audited. Failed attempts lock the account for 15 minutes after 5 tries.</p>
       </form>

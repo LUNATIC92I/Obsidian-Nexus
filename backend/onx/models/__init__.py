@@ -39,6 +39,9 @@ class User(Base, TimestampMixin):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    # "local" (password, optional TOTP) or "oidc" (single sign-on: no local password, role set by the identity provider)
+    auth_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    external_subject: Mapped[str | None] = mapped_column(String(512), unique=True, nullable=True)  # issuer + "|" + sub
 
 
 class UserSession(Base):

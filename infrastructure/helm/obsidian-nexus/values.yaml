@@ -27,7 +27,12 @@ frontend:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 500m, memory: 256Mi }
 
-# Extra non-secret settings, added to the ConfigMap (ONX_* names, see .env.example).
+# Extra non-secret settings, added to the ConfigMap (ONX_* names, see .env.example). Single sign-on, for example:
+#   ONX_OIDC_ISSUER: https://login.example.org/realms/soc
+#   ONX_OIDC_CLIENT_ID: onx
+#   ONX_OIDC_REDIRECT_URI: https://onx.example.org/api/auth/oidc/callback
+#   ONX_OIDC_ROLE_MAP: '{"soc-admins": "admin", "soc-analysts": "analyst"}'
+# with ONX_OIDC_CLIENT_SECRET in the Secret.
 config:
   ONX_LLM_PROVIDER: none
   ONX_LOAD_DEMO_DATA: "false"

@@ -8,6 +8,10 @@ Last update: 2026-12-03. Version 1.0.0.
 * Authentication: scrypt hashes, password policy, TOTP MFA, JWT access tokens and rotating refresh
   tokens, revocable sessions. Initial and reset passwords must be changed: until then the API answers
   only the /auth endpoints, the WebSocket refuses the connection and the console shows the change form.
+* Single sign-on with OpenID Connect (authorization code flow with PKCE): ID token checked against
+  the provider's keys (signature, issuer, audience, expiry, nonce, asymmetric algorithms only); role
+  mapped from a claim at each sign-in; accounts linked by provider subject, never by e-mail; optional
+  MFA requirement through the `amr` claim. SSO accounts have no local password.
 * RBAC: `module:verb` permissions, 6 roles, per-user extra permissions, enforced on every endpoint.
 * Login and API rate limits; Pydantic validation on every input.
 * Hash-chained audit log with verification endpoint; append-only triggers for PostgreSQL (`harden.sql`).
@@ -78,7 +82,7 @@ Last update: 2026-12-03. Version 1.0.0.
 
 1. Test the connectors against real tenants or vendor sandboxes. They follow the vendors' public API
    documentation but have only been tested with mocked responses.
-2. OIDC/SAML single sign-on; per-tenant isolation.
+2. SAML single sign-on, and per-tenant isolation (one deployment serving several organisations).
 3. Install the Helm chart on a real cluster with the CloudNativePG operator (see Tests performed).
 
 ## Problems encountered and limits
@@ -140,12 +144,15 @@ Last update: 2026-12-03. Version 1.0.0.
 | Test | Result |
 |---|---|
 | Lint (`ruff check`, rules E, F, W, I, B, UP, S, SIM, RUF, PIE, PERF) | Clean |
-| Backend suite, SQLite | 69 passed, 1 skipped (needs Redis) |
-| Backend suite on PostgreSQL 16 and Redis, with PostgreSQL migration tests | 68 passed |
+| Backend suite, SQLite | 78 passed, 1 skipped (needs Redis) |
+| Backend suite on PostgreSQL 16 and Redis, with PostgreSQL migration tests | 80 passed |
 | Same suite with `harden.sql` (append-only triggers) | Passed; the database itself refuses audit tampering |
 | Migrations | Models and migrations in sync on SQLite and PostgreSQL; downgrade and upgrade; a Compose database created before migrations was stamped at 0001 with its data kept |
 | Live events | A publisher in another process reaches WebSocket subscribers through Redis; a viewer receives only the topics its role allows |
-| Vitest (jsdom), 20 tests | API client (token refresh shared by parallel requests, sign-out when refresh is refused, no refresh on failed login, error messages), live channel (no reconnection on 4403, backoff otherwise), route guard, chart day filling, severity order, chips. Checked to fail when the 4403 rule or the severity order is broken |
+| Vitest (jsdom), 23 tests | Single sign-on return page (session stored, tokens removed from the address bar, no redirect off the site), API client (token refresh shared by parallel requests, sign-out when refresh is refused, no refresh on failed login, error messages), live channel (no reconnection on 4403, backoff otherwise), route guard, chart day filling, severity order, chips. Checked to fail when the 4403 rule or the severity order is broken |
+| OIDC, simulated provider (9 tests) | Account created with the mapped role; most privileged role wins; role change revokes earlier sessions; unmapped users refused; an identity claiming an existing local e-mail refused; token signed by another key, issued to another client or using HS256 refused; state mismatch and missing state cookie refused; provider error and MFA requirement; `next` cannot leave the console; PKCE verifier checked by the provider |
+| OIDC with Dex 2.41 and the built console (Playwright) | A directory user in the mapped group signed in as analyst, with no tokens left in the address bar, and was refused `/api/users`; a user without a mapped group was returned to the sign-in page with the reason; the administrator saw the account marked SSO with its role locked |
+| Migrations | 0002 (authentication source) applied on SQLite and PostgreSQL; a database at the baseline without migration history keeps its rows and gets the new columns |
 | Helm chart | `helm lint`; rendering with default values, with all services external and with a lab Secret; invalid values refused; 40 rendered resources valid under kubeconform strict, including the CloudNativePG `Cluster` schema; the generated `ONX_SECRETS_KEY` accepted by Fernet |
 | Playwright end to end (production build) | Forced password change, 23 pages with their headings and no console or server errors, threat map canvas and DEMO label |
 | Dramatiq worker on Redis | Missions run by the worker; with the worker stopped, a job stays queued, then completes on restart |

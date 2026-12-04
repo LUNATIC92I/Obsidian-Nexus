@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import re
 import secrets
 from datetime import timedelta
+from urllib.parse import quote, urlencode
 
+import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from onx.api.deps import Principal, client_ip, current
 from onx.config import get_settings
-from onx.core import audit
+from onx.core import audit, oidc
 from onx.core.ratelimit import limiter
 from onx.core.security import (
     create_access_token,
@@ -81,6 +85,9 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         if lu > now:
             audit.record(db, body.username, "auth.login", outcome="denied", details={"reason": "locked"}, ip=ip)
             raise HTTPException(423, "account temporarily locked")
+    if user is not None and user.auth_source == "oidc":  # single sign-on accounts have no usable local password
+        audit.record(db, body.username, "auth.login", outcome="denied", details={"reason": "single sign-on account"}, ip=ip)
+        raise HTTPException(401, "invalid credentials")
     if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
         if user:
             user.failed_logins += 1
@@ -149,11 +156,13 @@ def logout(p: Principal = Depends(current), db: Session = Depends(get_db)):
 def me(p: Principal = Depends(current)):
     u = p.user
     return {"id": u.id, "username": u.username, "email": u.email, "full_name": u.full_name, "role": u.role, "mfa_enabled": u.mfa_enabled,
-            "permissions": sorted(p.permissions), "must_change_password": u.must_change_password}
+            "permissions": sorted(p.permissions), "must_change_password": u.must_change_password, "auth_source": u.auth_source}
 
 
 @router.post("/mfa/setup")
 def mfa_setup(p: Principal = Depends(current), db: Session = Depends(get_db)):
+    if p.user.auth_source == "oidc":
+        raise HTTPException(409, "multi-factor authentication for this account is handled by the identity provider")
     if p.user.mfa_enabled:
         raise HTTPException(400, "MFA already enabled")
     secret = new_totp_secret()
@@ -184,6 +193,8 @@ def mfa_disable(body: CodeIn, p: Principal = Depends(current), db: Session = Dep
 
 @router.post("/password")
 def change_password(body: PasswordIn, p: Principal = Depends(current), db: Session = Depends(get_db)):
+    if p.user.auth_source == "oidc":
+        raise HTTPException(409, "this account signs in through the identity provider and has no local password")
     if not verify_password(body.current_password, p.user.password_hash):
         raise HTTPException(400, "current password is incorrect")
     if body.new_password == body.current_password:
@@ -214,3 +225,104 @@ def revoke_session(sid: str, p: Principal = Depends(current), db: Session = Depe
     s.revoked = True
     db.commit()
     return {"ok": True}
+
+
+# ---- OpenID Connect single sign-on ----------------------------------------------------------------------------------
+OIDC_COOKIE = "onx_oidc"
+_USERNAME_OK = re.compile(r"[^a-zA-Z0-9._-]")
+
+
+@router.get("/oidc/config")
+def oidc_config():
+    return {"enabled": oidc.enabled(), "label": get_settings().oidc_label if oidc.enabled() else None}
+
+
+@router.get("/oidc/login")
+def oidc_login(request: Request, next: str = "/"):
+    if not oidc.enabled():
+        raise HTTPException(404, "single sign-on is not configured")
+    if not limiter.hit(f"oidc:{client_ip(request)}", get_settings().login_rate_limit_per_minute):
+        raise HTTPException(429, "too many sign-in attempts")
+    try:
+        url, cookie = oidc.start(next)
+    except oidc.OidcError as e:
+        return RedirectResponse(oidc.console_url("/login?" + urlencode({"sso_error": str(e)})), status_code=302)
+    resp = RedirectResponse(url, status_code=302)
+    resp.set_cookie(OIDC_COOKIE, cookie, max_age=oidc.STATE_TTL, httponly=True, samesite="lax", path="/api/auth/oidc",
+                    secure=(get_settings().oidc_redirect_uri or "").startswith("https://"))
+    return resp
+
+
+def _unique_username(db: Session, ident: oidc.Identity) -> str:
+    base = _USERNAME_OK.sub("", ident.preferred_username or ident.email.split("@")[0])[:56] or "user"
+    base = base if len(base) >= 3 else f"{base}-sso"
+    name, n = base, 1
+    while db.execute(select(User.id).where(User.username == name)).first():
+        n += 1
+        name = f"{base}-{n}"
+    return name
+
+
+def _sso_user(db: Session, ident: oidc.Identity, ip: str) -> User:
+    user = db.execute(select(User).where(User.external_subject == ident.subject)).scalar_one_or_none()
+    if user is None:
+        if db.execute(select(User.id).where(User.email == ident.email)).first():
+            # never attach an identity to an existing account on the strength of an e-mail claim
+            raise oidc.OidcError("an account with this e-mail address already exists; an administrator must rename or "
+                                 "remove it before single sign-on can create yours")
+        user = User(username=_unique_username(db, ident), email=ident.email, full_name=ident.name[:128], role=ident.role,
+                    password_hash=hash_password(secrets.token_urlsafe(32)), auth_source="oidc",
+                    external_subject=ident.subject, must_change_password=False)
+        db.add(user)
+        db.commit()
+        audit.record(db, user.username, "user.created_by_sso", f"user:{user.id}", details={"role": user.role}, ip=ip)
+        return user
+    if not user.is_active:
+        raise oidc.OidcError("this account is disabled")
+    if user.role != ident.role:
+        audit.record(db, user.username, "user.role_from_sso", f"user:{user.id}", details={"from": user.role, "to": ident.role}, ip=ip)
+        user.role = ident.role
+        for sess in db.execute(select(UserSession).where(UserSession.user_id == user.id)).scalars():
+            sess.revoked = True  # earlier sessions carry the old role
+    if ident.name:
+        user.full_name = ident.name[:128]
+    db.commit()
+    return user
+
+
+@router.get("/oidc/callback")
+def oidc_callback(request: Request, db: Session = Depends(get_db)):
+    ip = client_ip(request)
+    q = request.query_params
+
+    def fail(reason: str, detail: str | None = None) -> RedirectResponse:
+        audit.record(db, "?", "auth.sso_login", outcome="failure", details={"reason": detail or reason}, ip=ip)
+        resp = RedirectResponse(oidc.console_url("/login?" + urlencode({"sso_error": reason})), status_code=302)
+        resp.delete_cookie(OIDC_COOKIE, path="/api/auth/oidc")
+        return resp
+
+    if not oidc.enabled():
+        raise HTTPException(404, "single sign-on is not configured")
+    if not limiter.hit(f"oidc:{ip}", get_settings().login_rate_limit_per_minute):
+        return fail("too many sign-in attempts")
+    if q.get("error"):  # e.g. access_denied when the user cancels at the provider
+        return fail("the identity provider did not sign you in", f"provider error {q.get('error')}"[:120])
+    try:
+        state = oidc.read_state(request.cookies.get(OIDC_COOKIE), q.get("state"))
+        if not q.get("code"):
+            raise oidc.OidcError("the identity provider returned no authorization code")
+        ident, next_path = oidc.complete(q["code"], state)
+        user = _sso_user(db, ident, ip)
+    except oidc.OidcError as e:
+        return fail(str(e))
+    except httpx.HTTPError:
+        return fail("the identity provider is unavailable")
+    audit.record(db, user.username, "auth.login", details={"sso": True, "mfa": ident.mfa}, ip=ip)
+    tokens = _issue(db, user, request, mfa=ident.mfa)
+    # tokens travel in the URL fragment: browsers do not send it to servers or in Referer headers
+    fragment = urlencode({"access_token": tokens["access_token"], "refresh_token": tokens["refresh_token"], "next": next_path},
+                         quote_via=quote)
+    resp = RedirectResponse(oidc.console_url(f"/login/sso#{fragment}"), status_code=302)
+    resp.delete_cookie(OIDC_COOKIE, path="/api/auth/oidc")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp

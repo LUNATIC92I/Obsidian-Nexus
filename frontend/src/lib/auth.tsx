@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { api, session } from './api'
 import { live } from './live'
 
-export type Me = { id: number; username: string; email: string; full_name: string; role: string; mfa_enabled: boolean; permissions: string[]; must_change_password?: boolean }
+export type Me = { id: number; username: string; email: string; full_name: string; role: string; mfa_enabled: boolean; permissions: string[]; must_change_password?: boolean; auth_source?: 'local' | 'oidc' }
 type Ctx = { me: Me | null; loading: boolean; can: (perm: string) => boolean; reload: () => Promise<void>; logout: () => Promise<void> }
 const AuthCtx = createContext<Ctx>(null as unknown as Ctx)
 

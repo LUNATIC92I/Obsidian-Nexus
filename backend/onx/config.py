@@ -51,6 +51,17 @@ class Settings:
     secrets_key: str | None = field(default_factory=lambda: _env("SECRETS_KEY"))  # Fernet key for connector secrets
     auto_migrate: bool = field(default_factory=lambda: _bool("AUTO_MIGRATE", True))  # apply schema migrations at API start
     load_demo_data: bool = field(default_factory=lambda: _bool("LOAD_DEMO_DATA", False))
+    # OpenID Connect single sign-on (authorization code flow with PKCE). Enabled when issuer and client id are set.
+    oidc_issuer: str | None = field(default_factory=lambda: _env("OIDC_ISSUER"))
+    oidc_client_id: str | None = field(default_factory=lambda: _env("OIDC_CLIENT_ID"))
+    oidc_client_secret: str | None = field(default_factory=lambda: _env("OIDC_CLIENT_SECRET"))
+    oidc_redirect_uri: str | None = field(default_factory=lambda: _env("OIDC_REDIRECT_URI"))  # https://host/api/auth/oidc/callback
+    oidc_scopes: str = field(default_factory=lambda: _env("OIDC_SCOPES", "openid email profile"))
+    oidc_label: str = field(default_factory=lambda: _env("OIDC_LABEL", "single sign-on"))
+    oidc_role_claim: str = field(default_factory=lambda: _env("OIDC_ROLE_CLAIM", "groups"))
+    oidc_role_map: str = field(default_factory=lambda: _env("OIDC_ROLE_MAP", "{}"))  # JSON: claim value -> ONX role
+    oidc_default_role: str | None = field(default_factory=lambda: _env("OIDC_DEFAULT_ROLE"))  # unset: unmapped users refused
+    oidc_require_mfa: bool = field(default_factory=lambda: _bool("OIDC_REQUIRE_MFA", False))  # needs "mfa" in the amr claim
 
     def __post_init__(self) -> None:
         if not self.secret_key:

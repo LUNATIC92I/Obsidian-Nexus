@@ -122,6 +122,37 @@ They use the upstream images listed in `backend/onx/tools/registry.py`; pull the
 air-gapped hosts. `ONX_SANDBOX=local` runs installed binaries directly and is meant for disposable
 lab machines only.
 
+### Single sign-on (optional)
+
+OpenID Connect providers (Microsoft Entra ID, Okta, Keycloak, Google Workspace, Dex and others) can
+sign users in, with the authorization code flow and PKCE. Register a confidential client whose
+redirect URI is `https://<host>/api/auth/oidc/callback`, then set in `.env`:
+
+```sh
+ONX_OIDC_ISSUER=https://login.example.org/realms/soc
+ONX_OIDC_CLIENT_ID=onx
+ONX_OIDC_CLIENT_SECRET=...
+ONX_OIDC_REDIRECT_URI=https://onx.example.org/api/auth/oidc/callback
+ONX_OIDC_ROLE_CLAIM=groups                 # Keycloak realm roles: realm_access.roles
+ONX_OIDC_ROLE_MAP={"soc-admins": "admin", "soc-analysts": "analyst", "auditors": "auditor"}
+```
+
+The sign-in page then offers "Sign in with ..." next to the local form. How accounts are handled:
+
+* The first sign-in creates the account, linked to the provider's subject identifier. It is never
+  attached to an existing local account on the strength of an e-mail claim: if a local account
+  uses the same address, the sign-in is refused until an administrator renames or removes it.
+* The role comes from the mapped claim at each sign-in; with several matches the most privileged
+  wins. Users with no mapped value are refused unless `ONX_OIDC_DEFAULT_ROLE` is set. A role change
+  ends the user's other sessions.
+* These accounts have no local password; local sign-in, password changes and TOTP set-up are refused
+  for them, and administrators cannot change their role in the console.
+* `ONX_OIDC_REQUIRE_MFA=true` refuses ID tokens whose `amr` claim does not report multi-factor
+  authentication. Check that your provider sends `amr` before enabling it.
+* Keep at least one local administrator for the case where the provider is unavailable.
+
+SAML is not supported.
+
 ### Language model (optional)
 
 ```

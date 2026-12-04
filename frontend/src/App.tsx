@@ -5,6 +5,7 @@ import { Loading } from './components/ui'
 import { useAuth } from './lib/auth'
 import ChangePassword from './pages/ChangePassword'
 import Login from './pages/Login'
+import LoginSso from './pages/LoginSso'
 
 const P = {
   Overview: lazy(() => import('./pages/Overview')),
@@ -53,6 +54,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/login/sso" element={<LoginSso />} />
       <Route path="/change-password" element={<ChangePassword />} />
       <Route element={<Guard />}>
         {routes.map(([path, C]) => <Route key={path} path={path} element={<Suspense fallback={<Loading />}><C /></Suspense>} />)}

@@ -22,8 +22,8 @@ export default function Users() {
         <Panel bodyClass="p-0">
           {!users.data?.length ? <Empty /> : (
             <table className="tbl"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Extra permissions</th><th>MFA</th><th>Status</th><th>Last login</th><th /></tr></thead><tbody>{users.data.map((u) => (
-              <tr key={u.id}><td>{u.username}<div className="text-[11px] text-graphite-400">{u.full_name}</div></td><td className="text-[12px]">{u.email}</td><td><Badge tone="blue">{u.role}</Badge></td>
-                <td className="mono text-[10.5px]">{u.extra_permissions.join(', ')}</td><td>{u.mfa_enabled ? <Badge tone="green">on</Badge> : <Badge tone="orange">off</Badge>}</td>
+              <tr key={u.id}><td>{u.username} {u.auth_source === 'oidc' && <Badge tone="cyan" title="Signs in through the identity provider, which sets the role">SSO</Badge>}<div className="text-[11px] text-graphite-400">{u.full_name}</div></td><td className="text-[12px]">{u.email}</td><td><Badge tone="blue">{u.role}</Badge></td>
+                <td className="mono text-[10.5px]">{u.extra_permissions.join(', ')}</td><td>{u.auth_source === 'oidc' ? <Badge title="Enforced by the identity provider">at IdP</Badge> : u.mfa_enabled ? <Badge tone="green">on</Badge> : <Badge tone="orange">off</Badge>}</td>
                 <td>{u.is_active ? (u.locked_until && new Date(u.locked_until + 'Z') > new Date() ? <Badge tone="red">locked</Badge> : <Status s="active" />) : <Badge>disabled</Badge>}{u.must_change_password && <Badge tone="orange">must change password</Badge>}</td>
                 <td className="text-[11.5px] text-graphite-400">{ago(u.last_login) || 'never'}</td>
                 <td>{can('users:admin') && u.id !== me?.id && <button className="btn-ghost" onClick={() => setEdit(u)}>Edit</button>}</td></tr>
@@ -62,16 +62,18 @@ function UserForm({ user, roles, onClose, onDone }: { user: any; roles: string[]
   const a = useAction(() => isNew
     ? api.post('/users', { username: f.username, email: f.email, full_name: f.full_name, role: f.role, password: f.password, extra_permissions: splitList(f.extra) })
     : api.patch(`/users/${user.id}`, { full_name: f.full_name, role: f.role, is_active: f.is_active, extra_permissions: splitList(f.extra), ...(f.reset_password ? { reset_password: f.reset_password } : {}) }))
+  const sso = user?.auth_source === 'oidc'
   const set = (n: string) => (e: any) => setF({ ...f, [n]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   return (
     <Modal open={!!user} onClose={onClose} title={isNew ? 'New user' : `Edit ${user?.username}`}>
       <div className="grid grid-cols-2 gap-3">
         {isNew && <><Field label="Username"><input className="input" value={f.username} onChange={set('username')} /></Field><Field label="Email"><input className="input" value={f.email} onChange={set('email')} /></Field></>}
         <Field label="Full name"><input className="input" value={f.full_name} onChange={set('full_name')} /></Field>
-        <Field label="Role"><select className="input" value={f.role} onChange={set('role')}>{roles.map((r) => <option key={r}>{r}</option>)}</select></Field>
+        <Field label="Role"><select className="input" value={f.role} onChange={set('role')} disabled={sso}>{roles.map((r) => <option key={r}>{r}</option>)}</select></Field>
         <Field label="Extra permissions (module:verb, comma separated)" className="col-span-2"><input className="input mono" value={f.extra} onChange={set('extra')} /></Field>
         {isNew ? <Field label="Initial password" className="col-span-2"><input className="input" type="password" autoComplete="new-password" value={f.password} onChange={set('password')} /></Field>
-          : <><Field label="Reset password (optional)"><input className="input" type="password" autoComplete="new-password" value={f.reset_password} onChange={set('reset_password')} /></Field>
+          : <>{sso ? <div className="text-[12px] text-graphite-300 mt-5">Single sign-on account: the identity provider sets its role and handles its password.</div>
+            : <Field label="Reset password (optional)"><input className="input" type="password" autoComplete="new-password" value={f.reset_password} onChange={set('reset_password')} /></Field>}
             <label className="flex items-center gap-2 text-[12.5px] mt-5"><input type="checkbox" checked={f.is_active} onChange={set('is_active')} />active</label></>}
       </div>
       <div className="mt-3"><Note>A reset password forces a change at next login. Disabling a user revokes their sessions.</Note></div>

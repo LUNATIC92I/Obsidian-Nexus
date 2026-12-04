@@ -23,7 +23,8 @@ kubectl apply --server-side -f \
   https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.25/releases/cnpg-1.25.1.yaml
 
 # Secret (production). Keys: ONX_SECRET_KEY, ONX_SECRETS_KEY (Fernet key), ONX_BOOTSTRAP_ADMIN_PASSWORD,
-# and ONX_DATABASE_URL / ONX_REDIS_URL / ONX_S3_ACCESS_KEY / ONX_S3_SECRET_KEY / ONX_LLM_API_KEY as needed.
+# and ONX_DATABASE_URL / ONX_REDIS_URL / ONX_S3_ACCESS_KEY / ONX_S3_SECRET_KEY / ONX_LLM_API_KEY /
+# ONX_OIDC_CLIENT_SECRET as needed.
 kubectl create namespace onx
 kubectl -n onx create secret generic onx-secrets --from-env-file=onx-secrets.env
 
