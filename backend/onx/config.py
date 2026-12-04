@@ -51,6 +51,10 @@ class Settings:
     secrets_key: str | None = field(default_factory=lambda: _env("SECRETS_KEY"))  # Fernet key for connector secrets
     auto_migrate: bool = field(default_factory=lambda: _bool("AUTO_MIGRATE", True))  # apply schema migrations at API start
     load_demo_data: bool = field(default_factory=lambda: _bool("LOAD_DEMO_DATA", False))
+    log_format: str = field(default_factory=lambda: _env("LOG_FORMAT", "json" if _env("ENV") == "production" else "text"))
+    log_level: str = field(default_factory=lambda: _env("LOG_LEVEL", "INFO"))
+    api_docs: bool = field(default_factory=lambda: _bool("API_DOCS", False))  # /api/docs in production
+    metrics_token: str | None = field(default_factory=lambda: _env("METRICS_TOKEN"))  # bearer token for /api/metrics
     # OpenID Connect single sign-on (authorization code flow with PKCE). Enabled when issuer and client id are set.
     oidc_issuer: str | None = field(default_factory=lambda: _env("OIDC_ISSUER"))
     oidc_client_id: str | None = field(default_factory=lambda: _env("OIDC_CLIENT_ID"))
@@ -64,13 +68,49 @@ class Settings:
     oidc_require_mfa: bool = field(default_factory=lambda: _bool("OIDC_REQUIRE_MFA", False))  # needs "mfa" in the amr claim
 
     def __post_init__(self) -> None:
+        if self.env == "production":
+            problems = production_problems(self)
+            if problems:
+                raise RuntimeError("refusing to start in production:\n  - " + "\n  - ".join(problems))
         if not self.secret_key:
-            if self.env == "production":
-                raise RuntimeError("ONX_SECRET_KEY must be set in production")
             # Ephemeral key for development: sessions do not survive restarts.
             self.secret_key = secrets.token_urlsafe(48)
-        if self.env == "production" and len(self.secret_key) < 32:
-            raise RuntimeError("ONX_SECRET_KEY must be at least 32 characters")
+
+
+_PLACEHOLDERS = ("change-me", "changeme", "secret", "password", "example")
+
+
+def production_problems(s: Settings) -> list[str]:
+    """Settings that are acceptable in a lab but not with ONX_ENV=production. All are reported at once."""
+    out = []
+    key = s.secret_key or ""
+    if not key:
+        out.append("ONX_SECRET_KEY is not set")
+    elif len(key) < 32 or len(set(key)) < 10 or any(p in key.lower() for p in _PLACEHOLDERS):
+        out.append("ONX_SECRET_KEY is too short or a placeholder (use: python3 -c 'import secrets; print(secrets.token_urlsafe(48))')")
+    if not s.secrets_key:
+        out.append("ONX_SECRETS_KEY is not set (connector credentials would be encrypted with a key derived from ONX_SECRET_KEY)")
+    else:
+        try:
+            from cryptography.fernet import Fernet
+            Fernet(s.secrets_key.encode())
+        except Exception:
+            out.append("ONX_SECRETS_KEY is not a Fernet key (generate one with Fernet.generate_key())")
+    if s.database_url.startswith("sqlite"):
+        out.append("ONX_DATABASE_URL points to SQLite; production needs PostgreSQL")
+    if any(o.strip() == "*" for o in s.cors_origins):
+        out.append("ONX_CORS_ORIGINS contains '*'; list the console origin instead")
+    if s.load_demo_data:
+        out.append("ONX_LOAD_DEMO_DATA is true; demonstration records must not mix with production data (use ONX_ENV=demo)")
+    if s.sandbox == "local":
+        out.append("ONX_SANDBOX=local runs tools on the host without isolation; use docker or disabled")
+    if s.oidc_redirect_uri and not s.oidc_redirect_uri.startswith("https://"):
+        out.append("ONX_OIDC_REDIRECT_URI must use https")
+    if s.metrics_token and len(s.metrics_token) < 24:
+        out.append("ONX_METRICS_TOKEN is shorter than 24 characters")
+    if s.storage_backend == "s3" and not (s.s3_access_key and s.s3_secret_key):
+        out.append("ONX_STORAGE_BACKEND=s3 needs ONX_S3_ACCESS_KEY and ONX_S3_SECRET_KEY")
+    return out
 
 
 @lru_cache

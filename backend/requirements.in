@@ -1,0 +1,4 @@
+# Source of requirements.lock: what the API and worker image installs.
+-r requirements.txt
+uvicorn[standard]
+boto3>=1.34
