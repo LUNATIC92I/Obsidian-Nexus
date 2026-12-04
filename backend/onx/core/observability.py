@@ -68,6 +68,7 @@ class Metrics:
         self.requests: dict[tuple[str, str, str], int] = defaultdict(int)
         self.hist: dict[tuple[str, str], list] = {}
         self.ws_clients = 0
+        self.rejected_total = 0
         self.started = time.time()
 
     def observe(self, method: str, route: str, status: int, seconds: float) -> None:
@@ -82,6 +83,10 @@ class Metrics:
                     h[0][i] += 1
             h[1] += 1
             h[2] += seconds
+
+    def rejected(self) -> None:
+        with self._lock:
+            self.rejected_total += 1
 
     def ws(self, delta: int) -> None:
         with self._lock:
@@ -109,6 +114,8 @@ class Metrics:
                 lines.append(f"onx_http_request_duration_seconds_sum{{{lab}}} {total:.6f}")
             lines += ["# HELP onx_websocket_clients Live event stream connections to this process.",
                       "# TYPE onx_websocket_clients gauge", f"onx_websocket_clients {self.ws_clients}",
+                      "# HELP onx_requests_rejected_total Requests refused with 503 after waiting for admission.",
+                      "# TYPE onx_requests_rejected_total counter", f"onx_requests_rejected_total {self.rejected_total}",
                       "# HELP onx_process_start_time_seconds Start time of this API process.",
                       "# TYPE onx_process_start_time_seconds gauge", f"onx_process_start_time_seconds {self.started:.0f}"]
         if db is not None:

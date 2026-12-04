@@ -34,3 +34,15 @@ def test_business_routes_name_a_permission():
                if not any(n.startswith("require.") for n in names)]
     assert missing == []
     assert sum(1 for _ in _routes(auth, admin, intel, soc, detection, operations, platform)) > 140
+
+
+def test_async_endpoints_take_no_database_session():
+    """Database calls are blocking. In an `async def` endpoint they run on the event loop, which then waits for a pooled
+    connection held by requests that need the loop to finish: under load the API stalls (seen in the load test)."""
+    import inspect
+    offenders = []
+    for mod, r, _names in _routes(auth, admin, intel, soc, detection, operations, platform):
+        direct = [getattr(d.call, "__name__", "") for d in r.dependant.dependencies]
+        if inspect.iscoroutinefunction(r.endpoint) and "get_db" in direct:
+            offenders.append(f"{mod.__name__}:{r.path}")
+    assert offenders == []

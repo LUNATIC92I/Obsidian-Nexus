@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from onx.config import get_settings
@@ -25,6 +26,9 @@ def init_engine(url: str | None = None):
         if ":memory:" in url:
             from sqlalchemy.pool import StaticPool
             kwargs["poolclass"] = StaticPool
+    else:
+        s = get_settings()
+        kwargs.update(pool_size=s.db_pool_size, max_overflow=s.db_max_overflow, pool_timeout=10, pool_recycle=1800)
     _engine = create_engine(url, **kwargs)
     if url.startswith("sqlite"):
         @event.listens_for(_engine, "connect")
@@ -65,3 +69,22 @@ def migrate() -> str | None:
     if rev != migrations.head():
         raise RuntimeError(f"database schema is at {rev}, expected {migrations.head()}: run `alembic upgrade head`")
     return rev
+
+
+@contextmanager
+def exclusive(key: int) -> Iterator[bool]:
+    """Yields True in the one process (across API replicas and workers) that holds PostgreSQL advisory lock `key`,
+    False elsewhere. Single-process SQLite deployments always get it."""
+    engine = get_engine()
+    if engine.dialect.name != "postgresql":
+        yield True
+        return
+    with engine.connect() as conn:
+        got = bool(conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": key}).scalar())
+        conn.commit()
+        try:
+            yield got
+        finally:
+            if got:
+                conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": key})
+                conn.commit()

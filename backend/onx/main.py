@@ -13,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import select, text
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 import onx.registry  # noqa: F401  (job handlers)
 from onx import __version__
@@ -96,7 +97,7 @@ async def security_middleware(request: Request, call_next):
         response = JSONResponse({"detail": "rate limit exceeded"}, status_code=429, headers={"Retry-After": "60"})
     else:
         try:
-            response = await call_next(request)
+            response = await _admitted(request, call_next)
         except Exception:
             _observe(request, rid, ip, 500, started)
             raise
@@ -107,6 +108,32 @@ async def security_middleware(request: Request, call_next):
     if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/docs"):
         response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
     return response
+
+
+_UNMETERED = {"/api/health", "/api/ready", "/api/metrics"}
+_admission: asyncio.Semaphore | None = None
+
+
+async def _admitted(request: Request, call_next):
+    """Admission control. Each request holds a database connection from its first query to its end, and its synchronous
+    parts need a thread from a pool of 40. With more requests in flight than connections, threads block waiting for a
+    connection while the requests holding connections wait for a thread: throughput collapses and even health checks
+    stall. Requests beyond the limit wait here, on the event loop without a thread, then get 503 if the wait is too long."""
+    global _admission
+    if not request.url.path.startswith("/api/") or request.url.path in _UNMETERED:
+        return await call_next(request)
+    s = get_settings()
+    if _admission is None:
+        _admission = asyncio.Semaphore(s.max_concurrent_requests)
+    try:
+        await asyncio.wait_for(_admission.acquire(), timeout=s.request_queue_seconds)
+    except TimeoutError:
+        metrics.rejected()
+        return JSONResponse({"detail": "service busy, retry shortly"}, status_code=503, headers={"Retry-After": "5"})
+    try:
+        return await call_next(request)
+    finally:
+        _admission.release()
 
 
 def _observe(request: Request, rid: str, ip: str, status: int, started: float) -> None:
@@ -123,6 +150,12 @@ def _observe(request: Request, rid: str, ip: str, status: int, started: float) -
                                              "duration_ms": round(seconds * 1000, 1)}})
 
 
+@app.exception_handler(PoolTimeout)
+async def overloaded_handler(request: Request, exc: PoolTimeout):
+    log.warning("database connection pool exhausted on %s %s", request.method, request.url.path)
+    return JSONResponse({"detail": "service busy, retry shortly"}, status_code=503, headers={"Retry-After": "5"})
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_handler(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": "validation error", "errors": [{"loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]}, status_code=422)
@@ -133,7 +166,7 @@ for r in [auth.router, admin.router, intel.router, soc.router, detection.router,
 
 
 @app.get("/api/health")
-def health():
+async def health():
     """Liveness: the process answers."""
     return {"status": "ok", "service": "obsidian-nexus", "version": __version__}
 

@@ -41,10 +41,19 @@ def _sync(payload: dict) -> dict:
         return sync(db, payload["key"])
 
 
+MAINTENANCE_LOCK = 7_403_120  # PostgreSQL advisory lock key (7_403_119 is the migration lock)
+
+
 @job_handler("maintenance")
 def _maint(payload: dict) -> dict:
     from onx.automation.engine import dispatch_pending_triggers
+    from onx.db import exclusive
     from onx.intelligence.service import expire_indicators
     from onx.soc.service import purge_events
-    with SessionLocal() as db:
-        return {"expired": expire_indicators(db), "workflows_started": dispatch_pending_triggers(db), "events_purged": purge_events(db)}
+    # every API replica runs this cycle: one at a time, or two could start the same workflow for one new alert
+    with exclusive(MAINTENANCE_LOCK) as mine:
+        if not mine:
+            return {"skipped": "another process is running maintenance"}
+        with SessionLocal() as db:
+            return {"expired": expire_indicators(db), "workflows_started": dispatch_pending_triggers(db),
+                    "events_purged": purge_events(db)}

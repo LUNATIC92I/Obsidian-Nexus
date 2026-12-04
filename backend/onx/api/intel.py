@@ -146,9 +146,9 @@ def extract(body: TextIn, p: Principal = Depends(require("intel:read")), db: Ses
 
 
 @router.post("/import")
-async def import_file(fmt: str = Query(..., pattern="^(stix|misp|csv|text)$"), source: str = Query("upload", max_length=64),
+def import_file(fmt: str = Query(..., pattern="^(stix|misp|csv|text)$"), source: str = Query("upload", max_length=64),
                       file: UploadFile = File(...), p: Principal = Depends(require("intel:write")), db: Session = Depends(get_db)):
-    raw = await file.read(MAX_IMPORT + 1)
+    raw = file.file.read(MAX_IMPORT + 1)  # sync endpoint: runs in the thread pool, like its database work
     if len(raw) > MAX_IMPORT:
         raise HTTPException(413, "file too large")
     text = raw.decode("utf-8", "replace")

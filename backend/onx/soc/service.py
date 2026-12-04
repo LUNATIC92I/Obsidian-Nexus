@@ -181,10 +181,12 @@ def dashboard(db: Session) -> dict:
     pending = db.scalar(select(func.count()).select_from(Alert).where(Alert.status == "new")) or 0
     hosts = db.scalar(select(func.count()).select_from(Asset).where(Asset.asset_type == "host", Asset.monitored.is_(True))) or 0
     users = db.scalar(select(func.count()).select_from(Asset).where(Asset.asset_type == "user", Asset.monitored.is_(True))) or 0
+    # without an asset inventory: hosts and users seen in the last 7 days (bounded by the ts index, not a full scan)
+    recent = SecurityEvent.ts >= now - timedelta(days=7)
     if hosts == 0:
-        hosts = db.scalar(select(func.count(func.distinct(SecurityEvent.host)))) or 0
+        hosts = db.scalar(select(func.count(func.distinct(SecurityEvent.host))).where(recent)) or 0
     if users == 0:
-        users = db.scalar(select(func.count(func.distinct(SecurityEvent.user)))) or 0
+        users = db.scalar(select(func.count(func.distinct(SecurityEvent.user))).where(recent)) or 0
     iocs_detected = db.scalar(select(func.count()).select_from(Indicator).where(Indicator.sighting_count > 0)) or 0
     iocs_active = db.scalar(select(func.count()).select_from(Indicator).where(Indicator.status == "active")) or 0
     vulns = db.scalar(select(func.count()).select_from(Vulnerability).where(Vulnerability.status.in_(["open", "in_remediation"]))) or 0

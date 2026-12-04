@@ -20,6 +20,12 @@ def _bool(name: str, default: bool = False) -> bool:
 class Settings:
     env: str = field(default_factory=lambda: _env("ENV", "development"))
     database_url: str = field(default_factory=lambda: _env("DATABASE_URL", "sqlite:///./onx.db"))
+    # connections per process: API and each worker process have their own pool (keep the total under max_connections)
+    db_pool_size: int = field(default_factory=lambda: int(_env("DB_POOL_SIZE", "10")))
+    db_max_overflow: int = field(default_factory=lambda: int(_env("DB_MAX_OVERFLOW", "10")))
+    # API requests processed at once (one database connection each, two for event ingestion); the rest wait in line
+    max_concurrent_requests: int = field(default_factory=lambda: int(_env("MAX_CONCURRENT_REQUESTS", _env("DB_POOL_SIZE", "10"))))
+    request_queue_seconds: float = field(default_factory=lambda: float(_env("REQUEST_QUEUE_SECONDS", "15")))
     redis_url: str | None = field(default_factory=lambda: _env("REDIS_URL"))
     secret_key: str = field(default_factory=lambda: _env("SECRET_KEY") or "")
     access_token_minutes: int = field(default_factory=lambda: int(_env("ACCESS_TOKEN_MINUTES", "30")))

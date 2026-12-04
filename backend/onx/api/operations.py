@@ -221,11 +221,21 @@ def update_ptt(eid: int, node_id: str, body: NodeIn, p: Principal = Depends(requ
     return {"tree": tree, "next_actions": planner.next_actions(tree)}
 
 
+MAX_TOOL_OUTPUT = 30 * 1024 * 1024
+
+
+def _read_upload(file: UploadFile) -> str:
+    data = file.file.read(MAX_TOOL_OUTPUT + 1)  # refused rather than silently cut, which would lose findings
+    if len(data) > MAX_TOOL_OUTPUT:
+        raise HTTPException(413, "file too large (30 MiB maximum)")
+    return data.decode("utf-8", "replace")
+
+
 @router.post("/pentest/parse")
-async def parse_output(tool: str = Query(..., pattern="^(nmap|nuclei|httpx|subfinder|amass|zap)$"), engagement_id: int | None = None,
+def parse_output(tool: str = Query(..., pattern="^(nmap|nuclei|httpx|subfinder|amass|zap)$"), engagement_id: int | None = None,
                        import_findings: bool = True, file: UploadFile = File(...), p: Principal = Depends(require("pentest:write")),
                        db: Session = Depends(get_db)):
-    raw = (await file.read(30 * 1024 * 1024)).decode("utf-8", "replace")
+    raw = _read_upload(file)
     try:
         parsed = parsers.parse(tool, raw)
     except Exception as e:
@@ -326,9 +336,9 @@ def patch_vuln(vid: int, body: VulnPatch, p: Principal = Depends(require("vulns:
 
 
 @router.post("/vulns/import")
-async def import_scan(scanner: str = Query(..., pattern="^(nuclei|zap)$"), engagement_id: int | None = None, file: UploadFile = File(...),
+def import_scan(scanner: str = Query(..., pattern="^(nuclei|zap)$"), engagement_id: int | None = None, file: UploadFile = File(...),
                       p: Principal = Depends(require("vulns:write")), db: Session = Depends(get_db)):
-    raw = (await file.read(30 * 1024 * 1024)).decode("utf-8", "replace")
+    raw = _read_upload(file)
     try:
         parsed = parsers.parse(scanner, raw)
     except Exception as e:

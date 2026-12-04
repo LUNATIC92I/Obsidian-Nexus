@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from onx.api.common import get_or_404, parse_dt, to_dict
 from onx.api.deps import Principal, require
 from onx.core import audit
-from onx.db import get_db
+from onx.db import SessionLocal, get_db
 from onx.models import Alert, Asset, Case, Incident, Indicator, SecurityEvent, utcnow
 from onx.soc import normalize as norm
 from onx.soc.service import dashboard, detect_anomalies, entity_events, entity_graph, ingest, query_events, timeline
@@ -30,16 +31,27 @@ def _ev(e: SecurityEvent, raw: bool = False) -> dict:
 
 @router.post("/events/ingest")
 async def ingest_events(request: Request, fmt: str | None = Query(None, pattern="^(onx|sysmon|windows|defender|sentinel|cloudtrail|zeek|cef)$"),
-                        p: Principal = Depends(require("soc:write")), db: Session = Depends(get_db)):
-    body = await request.body()
-    if len(body) > MAX_INGEST:
-        raise HTTPException(413, "payload too large; split into batches")
+                        p: Principal = Depends(require("soc:write"))):
+    # The body is read on the event loop (it arrives in chunks, stopped past the limit); parsing and the database work
+    # run in the thread pool. An async endpoint that used a session here would block the loop while waiting for a pooled
+    # connection held by threads that need the loop: under load every request stalled.
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_INGEST:
+            raise HTTPException(413, "payload too large; split into batches")
+        chunks.append(chunk)
+    return await run_in_threadpool(_ingest, b"".join(chunks), fmt, p)
+
+
+def _ingest(body: bytes, fmt: str | None, p: Principal) -> dict:
     try:
         evs = norm.parse_payload(body, fmt)
     except (ValueError, KeyError) as e:
         raise HTTPException(422, f"could not parse events: {e}") from e
-    res = ingest(db, evs)
-    audit.record(db, p.name, "events.ingested", details={"count": res["ingested"], "format": fmt}, ip=p.ip)
+    with SessionLocal() as db:
+        res = ingest(db, evs)
+        audit.record(db, p.name, "events.ingested", details={"count": res["ingested"], "format": fmt}, ip=p.ip)
     return res
 
 

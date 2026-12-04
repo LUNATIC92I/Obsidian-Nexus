@@ -143,10 +143,10 @@ def mission_action(mid: int, body: MissionAction, p: Principal = Depends(require
 
 # ------------------------------------------------------------------------------ forensics & malware
 @router.post("/forensics/evidence", status_code=201)
-async def upload_evidence(file: UploadFile = File(...), case_id: int | None = Form(None), description: str = Form(""),
+def upload_evidence(file: UploadFile = File(...), case_id: int | None = Form(None), description: str = Form(""),
                           source_host: str = Form(""), p: Principal = Depends(require("forensics:write")), db: Session = Depends(get_db)):
     from onx.forensics.service import MAX_EVIDENCE, intake
-    data = await file.read(MAX_EVIDENCE + 1)
+    data = file.file.read(MAX_EVIDENCE + 1)
     try:
         ev = intake(db, data, file.filename or "upload.bin", p.name, case_id, description, source_host)
     except ValueError as e:
@@ -204,11 +204,11 @@ def evidence_download(eid: int, body: PurposeIn, p: Principal = Depends(require(
 
 
 @router.post("/malware/analyze")
-async def malware_analyze(file: UploadFile = File(...), import_iocs: bool = Form(False), p: Principal = Depends(require("malware:execute")),
+def malware_analyze(file: UploadFile = File(...), import_iocs: bool = Form(False), p: Principal = Depends(require("malware:execute")),
                           db: Session = Depends(get_db)):
     """Store the sample as evidence (write-once, hashed, custody) and run static triage."""
     from onx.forensics.service import MAX_EVIDENCE, intake
-    data = await file.read(MAX_EVIDENCE + 1)
+    data = file.file.read(MAX_EVIDENCE + 1)
     try:
         ev = intake(db, data, file.filename or "sample.bin", p.name, None, "malware sample submitted for analysis")
     except ValueError as e:

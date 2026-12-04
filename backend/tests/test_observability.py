@@ -42,3 +42,39 @@ def test_metrics_need_the_token(client, admin, monkeypatch):
     assert 'onx_http_requests_total{method="GET",route="/api/alerts",status="200"}' in body
     assert 'onx_http_request_duration_seconds_bucket{method="GET",route="/api/alerts",le="+Inf"}' in body
     assert "# TYPE onx_jobs gauge" in body and "onx_jobs_oldest_queued_seconds" in body
+
+
+def test_admission_control_queues_then_refuses(monkeypatch):
+    import asyncio
+
+    from starlette.requests import Request
+
+    from onx import main
+
+    monkeypatch.setenv("ONX_MAX_CONCURRENT_REQUESTS", "2")
+    monkeypatch.setenv("ONX_REQUEST_QUEUE_SECONDS", "0.2")
+    get_settings.cache_clear()
+    monkeypatch.setattr(main, "_admission", None)
+    seen = {"running": 0, "peak": 0}
+
+    async def slow(_request):
+        seen["running"] += 1
+        seen["peak"] = max(seen["peak"], seen["running"])
+        await asyncio.sleep(0.5)
+        seen["running"] -= 1
+        from starlette.responses import Response
+        return Response("ok")
+
+    def req(path):
+        return Request({"type": "http", "method": "GET", "path": path, "headers": [], "query_string": b""})
+
+    async def run():
+        return await asyncio.gather(*(main._admitted(req("/api/alerts"), slow) for _ in range(4)),
+                                    main._admitted(req("/api/health"), slow))
+
+    try:
+        codes = [r.status_code for r in asyncio.run(run())]
+    finally:
+        get_settings.cache_clear()
+    assert seen["peak"] == 3  # two admitted API requests plus the health check, which is never queued
+    assert sorted(codes[:4]) == [200, 200, 503, 503] and codes[4] == 200
