@@ -51,8 +51,11 @@ def run(tool: Tool, argv: list[str], timeout: int | None = None) -> ExecResult:
                    "--tmpfs", "/tmp:rw,size=64m",  # noqa: S108 - tmpfs inside the tool container, not a host path
                    "--memory", tool.memory, "--cpus", "1.0", "--pids-limit", "256",
                    "--label", "onx.sandbox=1"]
-            if s.sandbox_network:  # e.g. a network that only reaches the lab or scan segment
-                cmd += ["--network", s.sandbox_network]
+            network = (s.sandbox_recon_network or s.sandbox_network) if tool.network == "recon" else s.sandbox_network
+            if network:  # scan tools: a network that only reaches the lab or scan segment
+                cmd += ["--network", network]
+            for volume, path in tool.data_volumes:
+                cmd += ["-v", f"{volume}:{path}:ro"]
             for path in tool.writable_paths:
                 cmd += ["--tmpfs", f"{path}:rw,size=512m,mode=1777"]
             if tool.needs_output_dir:

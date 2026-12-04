@@ -123,7 +123,7 @@ def settings_get(p: Principal = Depends(require("settings:read")), db: Session =
     from onx.llm.providers import get_provider
     s = get_settings()
     return {"environment": s.env, "queue_backend": s.queue_backend, "event_store": s.event_store, "storage_backend": s.storage_backend,
-            "sandbox": {"mode": s.sandbox, "network": s.sandbox_network or "default bridge", "docker_cli": shutil.which("docker") is not None, "timeout_s": s.tool_timeout_seconds},
+            "sandbox": {"mode": s.sandbox, "network": s.sandbox_network or "default bridge", "recon_network": s.sandbox_recon_network or s.sandbox_network or "default bridge", "docker_cli": shutil.which("docker") is not None, "timeout_s": s.tool_timeout_seconds},
             "llm": {"provider": s.llm_provider, "model": s.llm_model, "available": get_provider().available(), "max_tokens_per_run": s.llm_max_tokens_per_run},
             "geoip": geo_ok(), "rate_limit_per_minute": s.rate_limit_per_minute, "kill_switch": get_setting(db, "agents.kill_switch"),
             "retention": {"events_days": get_setting(db, "retention", {"events_days": 90}).get("events_days", 90),

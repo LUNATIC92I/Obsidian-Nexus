@@ -146,7 +146,8 @@ def execute(db: Session, execution_id: int) -> ToolExecution:
         output = res.artifacts.get("report.json", "" if tool.needs_output_dir else res.stdout)
         if tool.parser and tool.parser in PARSERS and output.strip():
             try:
-                exe.parsed = PARSERS[tool.parser](output)
+                extra = {"domain": exe.target} if tool.parser in ("subfinder", "amass") else {}
+                exe.parsed = PARSERS[tool.parser](output, **extra)
             except Exception as pe:  # recorded; the run is marked failed
                 exe.parsed = {"parse_error": str(pe)}
         exe.status = "succeeded" if run_succeeded(tool, res, exe.parsed) else "failed"

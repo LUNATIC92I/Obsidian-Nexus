@@ -8,6 +8,7 @@ services:
     environment:
       ONX_SANDBOX: docker
       ONX_SANDBOX_NETWORK: onx-scan
+      ONX_SANDBOX_RECON_NETWORK: onx-recon
 
   worker:
     environment:
@@ -15,13 +16,18 @@ services:
       TMPDIR: /var/lib/onx-tools
       # Tool containers join this network: attach lab targets to it, or replace it with a network routed to the scan segment.
       ONX_SANDBOX_NETWORK: onx-scan
+      # Passive recon tools (subfinder, amass) query third-party sources and never contact targets: they need
+      # Internet egress, so they use a separate network instead of the scan segment.
+      ONX_SANDBOX_RECON_NETWORK: onx-recon
     group_add: ["${DOCKER_GID:-999}"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # Same path inside and outside, so tools that write reports (ZAP) can mount their work directory.
       - /var/lib/onx-tools:/var/lib/onx-tools
-    networks: [backend, scan]
+    networks: [backend, scan, recon]
 
 networks:
   scan:
     name: onx-scan
+  recon:
+    name: onx-recon

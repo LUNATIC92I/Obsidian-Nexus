@@ -36,6 +36,8 @@ class Settings:
     s3_secret_key: str | None = field(default_factory=lambda: _env("S3_SECRET_KEY"))
     sandbox: str = field(default_factory=lambda: _env("SANDBOX", "docker"))  # docker | local | disabled
     sandbox_network: str | None = field(default_factory=lambda: _env("SANDBOX_NETWORK"))  # docker network for tool containers
+    # network for passive recon tools (subfinder, amass): needs Internet egress, never the scan segment's targets
+    sandbox_recon_network: str | None = field(default_factory=lambda: _env("SANDBOX_RECON_NETWORK"))
     tool_timeout_seconds: int = field(default_factory=lambda: int(_env("TOOL_TIMEOUT", "600")))
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "none"))
     llm_base_url: str | None = field(default_factory=lambda: _env("LLM_BASE_URL"))

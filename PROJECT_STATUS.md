@@ -76,11 +76,9 @@ Last update: 2026-12-03. Version 1.0.0.
 
 1. Test the connectors against real tenants or vendor sandboxes. They follow the vendors' public API
    documentation but have only been tested with mocked responses.
-2. Run nuclei, httpx, subfinder and amass end to end in the sandbox. Their images could not be
-   pulled here (Docker Hub rate limit); nmap, sslscan and ZAP baseline are verified.
-3. OIDC/SAML single sign-on; per-tenant isolation.
-4. Frontend component tests (Vitest) in addition to the Playwright end-to-end tests.
-5. Helm chart or operators for the data services on Kubernetes.
+2. OIDC/SAML single sign-on; per-tenant isolation.
+3. Frontend component tests (Vitest) in addition to the Playwright end-to-end tests.
+4. Helm chart or operators for the data services on Kubernetes.
 
 ## Problems encountered and limits
 
@@ -98,6 +96,15 @@ Last update: 2026-12-03. Version 1.0.0.
 * The WebSocket sent every topic to every signed-in user, and events published by workers never
   reached the console. Fixed with permission filtering and the Redis relay.
 * `IP:port` targets (sslscan) were refused because the address was handled as a host name.
+* nuclei, httpx and subfinder write their configuration under `/root/.config`, and amass under
+  `/.config`; the read-only sandbox made them fail. They now get a tmpfs there.
+* nuclei had no templates in the sandbox and cannot download them from the scan network. Templates
+  are now installed in a volume by `scripts/update-nuclei-templates.sh` and mounted read-only.
+* subfinder and amass need Internet egress, which the scan network does not have. They now use a
+  separate recon network (`ONX_SANDBOX_RECON_NETWORK`).
+* The subdomain parser dropped every amass result: amass prints `name (FQDN) --> ...` lines and the
+  parser ignored lines with spaces. It now reads that format and keeps hosts outside the target domain
+  (name servers, for example) apart from subdomains.
 * ZAP could not run under the read-only sandbox and its crash was recorded as a success. ZAP now gets
   a writable tmpfs home, 2 GB of memory and a report directory it can write; runs without a readable
   result are failures.
@@ -128,7 +135,7 @@ Last update: 2026-12-03. Version 1.0.0.
 | Test | Result |
 |---|---|
 | Lint (`ruff check`, rules E, F, W, I, B, UP, S, SIM, RUF, PIE, PERF) | Clean |
-| Backend suite, SQLite | 66 passed, 1 skipped (needs Redis) |
+| Backend suite, SQLite | 68 passed, 1 skipped (needs Redis) |
 | Backend suite on PostgreSQL 16 and Redis, with PostgreSQL migration tests | 68 passed |
 | Same suite with `harden.sql` (append-only triggers) | Passed; the database itself refuses audit tampering |
 | Migrations | Models and migrations in sync on SQLite and PostgreSQL; downgrade and upgrade; a Compose database created before migrations was stamped at 0001 with its data kept |
@@ -140,12 +147,15 @@ Last update: 2026-12-03. Version 1.0.0.
 | Full Compose stack behind Nginx TLS | All services healthy; HSTS, CSP and frame headers present; HTTP redirects to HTTPS |
 | Compose end to end | Login and password change, event ingest with Sigma alert, search through OpenSearch, evidence in MinIO (COMPLIANCE lock confirmed), mission on the worker, 5 report formats, audit chain valid, WebSocket through Nginx |
 | Sandbox end to end | Self-approval refused (403), activation before approval refused (409), out-of-scope target refused, injection characters refused, tool outside the engagement refused, nmap found the lab port, sslscan reported the lab TLS versions, ZAP baseline produced 6 findings stored as "to_verify" on the engagement |
+| Sandbox, other tools | Through the API and the Docker sandbox on an isolated network: httpx identified the lab nginx; nuclei ran 14,620 templates in 316 s and its 15 findings (info) were stored as "to_verify". With the sandbox command and Internet egress (here through a proxy): subfinder returned 25,518 names for example.com, amass returned example.com and www.example.com |
 | Kubernetes | `kubectl kustomize` renders 10 resources; kubeconform strict passes for Kubernetes 1.31 |
 | GitHub Actions (run 47208910411, commit c10288d) | All 4 jobs passed: backend, frontend with end-to-end tests, images, Kubernetes |
 | Frontend | `tsc -b` and `vite build` clean; Playwright smoke test of the 23 pages with no console errors |
 
-Not tested: real third-party connectors, the language model providers against live endpoints,
-nuclei, httpx, subfinder and amass, and deployment to a Kubernetes cluster.
+Not tested: real third-party connectors, the language model providers against live endpoints, and
+deployment to a Kubernetes cluster. subfinder and amass were not run through the API here, because
+the only egress from this environment is a proxy that the sandbox does not configure; their commands
+were run directly with the proxy added.
 
 ## Dependencies
 

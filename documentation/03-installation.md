@@ -99,6 +99,22 @@ Tool containers join the `onx-scan` network (`ONX_SANDBOX_NETWORK`). Attach lab 
 (`docker run --network onx-scan ...`), or replace it with a network that routes only to the segment
 you are authorized to test. Without `ONX_SANDBOX_NETWORK`, tools use Docker's default bridge.
 
+Passive recon tools (subfinder, amass) never contact the target: they query certificate logs, DNS
+and other public sources, so they need Internet egress. They join `onx-recon`
+(`ONX_SANDBOX_RECON_NETWORK`), and fall back to `ONX_SANDBOX_NETWORK` when it is unset. On an isolated
+scan network they return no results.
+
+nuclei does not download templates during a scan. Install them once in the `onx-nuclei-templates`
+volume, which scans mount read-only, and rerun the script to update them:
+
+```sh
+scripts/update-nuclei-templates.sh          # nuclei's updater
+scripts/update-nuclei-templates.sh --git    # or a shallow clone of the templates repository
+```
+
+A run of the full template set against one web server took about five minutes with one CPU. Raise
+`ONX_TOOL_TIMEOUT` (600 seconds by default) for larger targets, or restrict the run with `tags`.
+
 This gives the worker the host Docker socket, which is equivalent to root on that host. Use it only on
 a dedicated scanning host or a lab, preferably with rootless Docker. Tool containers run with
 `--rm`, a read-only root filesystem, all capabilities dropped, and CPU, memory and process limits.

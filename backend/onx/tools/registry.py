@@ -48,6 +48,11 @@ class Tool:
     ok_exit_codes: tuple[int, ...] = (0,)  # exit codes meaning "ran and produced its result"
     writable_paths: tuple[str, ...] = ()  # tmpfs mounts for tools that write state under a read-only root
     memory: str = "768m"
+    # "scan": the lab or scan segment (ONX_SANDBOX_NETWORK). "recon": passive tools that query third-party sources and
+    # never contact the target; they use ONX_SANDBOX_RECON_NETWORK, which needs Internet egress.
+    network: str = "scan"
+    # named Docker volumes mounted read-only (volume, path), e.g. the nuclei template set kept up to date by an operator
+    data_volumes: tuple[tuple[str, str], ...] = ()
 
     def schema(self) -> dict:
         return {"key": self.key, "name": self.name, "category": self.category, "description": self.description,
@@ -98,6 +103,9 @@ def validate_params(tool: Tool, params: dict) -> dict:
     return out
 
 
+NUCLEI_TEMPLATES_VOLUME = "onx-nuclei-templates"
+
+
 def _nmap(p: dict) -> list[str]:
     argv = ["nmap", "-oX", "-", "-Pn" if p.get("skip_ping") else "-PE", "-T" + str(p.get("timing", 3)), "--max-retries", "2"]
     profile = p.get("profile", "top100")
@@ -113,7 +121,8 @@ def _nmap(p: dict) -> list[str]:
 
 
 def _nuclei(p: dict) -> list[str]:
-    argv = ["nuclei", "-jsonl", "-silent", "-disable-update-check", "-no-color", "-rl", str(p.get("rate_limit", 50)), "-u", p["target"]]
+    argv = ["nuclei", "-jsonl", "-silent", "-disable-update-check", "-no-color", "-rl", str(p.get("rate_limit", 50)), "-u", p["target"],
+            "-ud", "/root/nuclei-templates"]  # read-only template volume, see scripts/update-nuclei-templates.sh
     sev = p.get("severity", "medium,high,critical")
     argv += ["-severity", sev]
     # intrusive templates excluded unless explicitly requested (and approved via impact level)
@@ -156,16 +165,18 @@ TOOLS: dict[str, Tool] = {t.key: t for t in [
          "nuclei", "projectdiscovery/nuclei:latest", "medium", [
              Param("target", "target", True), Param("severity", "tags", default="medium,high,critical"), Param("tags", "tags"),
              Param("rate_limit", "int", default=50, min=1, max=150), Param("include_intrusive", "bool", default=False)],
-         _nuclei, "nuclei", ["-version"], "https://github.com/projectdiscovery/nuclei"),
+         _nuclei, "nuclei", ["-version"], "https://github.com/projectdiscovery/nuclei", writable_paths=("/root/.config",),
+         data_volumes=((NUCLEI_TEMPLATES_VOLUME, "/root/nuclei-templates"),), memory="2g"),
     Tool("httpx", "httpx", "web", "HTTP probing and technology fingerprinting.", "httpx", "projectdiscovery/httpx:latest", "low",
          [Param("target", "target", True), Param("rate_limit", "int", default=20, min=1, max=100)], _httpx, "httpx", ["-version"],
-         "https://github.com/projectdiscovery/httpx"),
+         "https://github.com/projectdiscovery/httpx", writable_paths=("/root/.config",)),
     Tool("subfinder", "Subfinder", "recon", "Passive subdomain enumeration (third-party sources, no traffic to target).", "subfinder",
          "projectdiscovery/subfinder:latest", "low", [Param("target", "target", True), Param("all_sources", "bool", default=False)],
-         _subfinder, "subfinder", ["-version"], "https://github.com/projectdiscovery/subfinder"),
+         _subfinder, "subfinder", ["-version"], "https://github.com/projectdiscovery/subfinder", writable_paths=("/root/.config",),
+         network="recon"),
     Tool("amass", "OWASP Amass", "recon", "Passive attack surface mapping.", "amass", "caffix/amass:latest", "low",
          [Param("target", "target", True), Param("timeout_minutes", "int", default=10, min=1, max=60)], _amass, "amass", ["-version"],
-         "https://github.com/owasp-amass/amass"),
+         "https://github.com/owasp-amass/amass", writable_paths=("/.config",), network="recon"),
     Tool("zap_baseline", "OWASP ZAP baseline", "web", "Passive ZAP baseline scan (spider + passive rules, no active attacks).",
          "zap-baseline.py", "ghcr.io/zaproxy/zaproxy:stable", "medium",
          [Param("target", "target", True), Param("minutes", "int", default=2, min=1, max=30)], _zap, "zap", ["-h"],

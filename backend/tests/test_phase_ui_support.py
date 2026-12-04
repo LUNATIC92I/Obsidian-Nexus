@@ -213,3 +213,53 @@ def test_library_rules_are_lab_tested_at_install(client, admin):
         assert r["last_test"]["mode"] == "lab", r["title"]
         assert r["last_test"]["passed"] is True, r["title"]
         assert r["last_test"]["precision"] == 1.0 and r["last_test"]["recall"] == 1.0
+
+
+def test_tool_networks_and_template_volume(monkeypatch):
+    """Scan tools join the scan network; passive recon tools join the recon network; nuclei mounts its templates read-only."""
+    import dataclasses
+    import subprocess
+
+    from onx.tools import sandbox
+    from onx.tools.registry import NUCLEI_TEMPLATES_VOLUME, TOOLS, validate_params
+
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    base = sandbox.get_settings()
+    monkeypatch.setattr(sandbox.shutil, "which", lambda _: "/usr/local/bin/docker")
+    monkeypatch.setattr(sandbox.subprocess, "run", fake_run)
+
+    def command(key, params, recon):
+        monkeypatch.setattr(sandbox, "get_settings", lambda: dataclasses.replace(
+            base, sandbox="docker", sandbox_network="onx-scan", sandbox_recon_network=recon))
+        tool = TOOLS[key]
+        sandbox.run(tool, tool.build(validate_params(tool, params)))
+        cmd = seen["cmd"]
+        return cmd, cmd[cmd.index("--network") + 1]
+
+    cmd, net = command("nuclei", {"target": "http://192.0.2.10/"}, "onx-recon")
+    assert net == "onx-scan"
+    assert f"{NUCLEI_TEMPLATES_VOLUME}:/root/nuclei-templates:ro" in cmd
+    assert cmd[cmd.index("-ud") + 1] == "/root/nuclei-templates"
+    assert "/root/.config:rw,size=512m,mode=1777" in cmd
+    for key in ("subfinder", "amass"):
+        assert command(key, {"target": "example.com"}, "onx-recon")[1] == "onx-recon"
+        assert command(key, {"target": "example.com"}, None)[1] == "onx-scan"  # falls back to the scan network
+    assert command("httpx", {"target": "http://192.0.2.10/"}, "onx-recon")[1] == "onx-scan"
+
+
+def test_subdomain_parser_formats():
+    from onx.pentest.parsers import parse_subdomains
+
+    sub = parse_subdomains("a.example.com\nB.Example.com.\n{\"host\":\"c.example.com\",\"source\":\"crtsh\"}\n[INF] banner\n", "example.com")
+    assert sub["subdomains"] == ["a.example.com", "b.example.com", "c.example.com"]
+    amass = parse_subdomains(
+        "www.example.com (FQDN) --> a_record --> 192.0.2.7 (IPAddress)\n"
+        "example.com (FQDN) --> ns_record --> ns1.provider.example.net (FQDN)\n"
+        "192.0.2.0/24 (Netblock) --> contains --> 192.0.2.7 (IPAddress)\n", "example.com")
+    assert amass["subdomains"] == ["example.com", "www.example.com"]
+    assert amass["related_hosts"] == ["ns1.provider.example.net"]
