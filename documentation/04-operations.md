@@ -88,6 +88,10 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 
 ![Grafana dashboard during the alerting drills: the oldest queued job grows while the worker is stopped](screenshots/grafana-operations.png)
 
+More captures in `screenshots/ops/`. They show the Redis drill while it was active: Prometheus
+targets and alerts, Alertmanager, and Grafana with Redis at 0. They also show console pages of the
+recovered production lab instance.
+
 **Alert rules** (`infrastructure/monitoring/prometheus/rules/onx.yml`, unit-tested with
 `promtool test rules`):
 

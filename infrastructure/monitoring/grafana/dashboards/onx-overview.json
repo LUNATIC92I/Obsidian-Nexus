@@ -544,7 +544,7 @@
       "uid": "onx-prometheus"
      },
      "refId": "A",
-     "expr": "max by (status) (onx_jobs)",
+     "expr": "(max by (status) (onx_jobs)) or on() vector(0)",
      "legendFormat": "{{status}}"
     }
    ],
