@@ -1,4 +1,4 @@
-{{- $api := mul .Values.api.replicas (mul .Values.api.dbPoolSize 2) }}
+{{- $api := mul (include "onx.apiMaxReplicas" . | int) (mul .Values.api.dbPoolSize 2) }}
 {{- $worker := mul .Values.worker.replicas (mul .Values.worker.processes (add .Values.worker.threads 3)) }}
 {{- if gt (add $api $worker) (sub .Values.postgresql.maxConnections 10) }}
 {{- fail (printf "database connections: api %d + worker %d exceed postgresql.maxConnections %d minus 10 reserved; lower replicas or pool sizes, or raise maxConnections" $api $worker (int .Values.postgresql.maxConnections)) }}
@@ -19,6 +19,7 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      {{- include "onx.spread" (list . "worker") | nindent 6 }}
       {{- include "onx.podSecurity" 10001 | nindent 6 }}
       {{- with .Values.image.pullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}

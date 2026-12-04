@@ -1,0 +1,1037 @@
+{
+ "uid": "onx-overview",
+ "title": "OBSIDIAN NEXUS, operations",
+ "tags": [
+  "onx"
+ ],
+ "timezone": "utc",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "30s",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "editable": false,
+ "panels": [
+  {
+   "id": 100,
+   "type": "row",
+   "title": "Service",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "API replicas up",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum(up{job=\"onx-api\"})",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#ff7a1a",
+        "value": null
+       },
+       {
+        "color": "#22d3ee",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Database",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "min(onx_dependency_up{name=\"database\"})",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#ff7a1a",
+        "value": null
+       },
+       {
+        "color": "#22d3ee",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Redis",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "min(onx_dependency_up{name=\"redis\"})",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#ff7a1a",
+        "value": null
+       },
+       {
+        "color": "#22d3ee",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "OpenSearch",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "min(onx_dependency_up{name=\"opensearch\"})",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#ff7a1a",
+        "value": null
+       },
+       {
+        "color": "#22d3ee",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Object storage",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "min(onx_dependency_up{name=\"object_storage\"})",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#ff7a1a",
+        "value": null
+       },
+       {
+        "color": "#22d3ee",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Emergency stop",
+   "description": "1: autonomous agent actions are halted",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 1,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "max(onx_kill_switch_engaged)",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#22d3ee",
+        "value": null
+       },
+       {
+        "color": "#ff7a1a",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 105,
+   "type": "row",
+   "title": "Traffic",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 5,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 7,
+   "type": "timeseries",
+   "title": "Requests per second by status",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 6,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (status) (rate(onx_http_requests_total[5m]))",
+     "legendFormat": "{{status}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 8,
+   "type": "timeseries",
+   "title": "Latency, 50th and 95th percentile",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 6,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "histogram_quantile(0.5, sum by (le) (rate(onx_http_request_duration_seconds_bucket[5m])))",
+     "legendFormat": "p50"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "B",
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(onx_http_request_duration_seconds_bucket[5m])))",
+     "legendFormat": "p95"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 9,
+   "type": "timeseries",
+   "title": "Slowest routes (p95)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "topk(8, histogram_quantile(0.95, sum by (le, route) (rate(onx_http_request_duration_seconds_bucket[5m]))))",
+     "legendFormat": "{{route}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 10,
+   "type": "timeseries",
+   "title": "Refused at capacity (503)",
+   "description": "Admission control: add API replicas when this is above zero",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 14,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum(rate(onx_requests_rejected_total[5m]))",
+     "legendFormat": "rejected"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 122,
+   "type": "row",
+   "title": "Work",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 22,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 11,
+   "type": "timeseries",
+   "title": "Background jobs by status",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 23,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "max by (status) (onx_jobs)",
+     "legendFormat": "{{status}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 12,
+   "type": "timeseries",
+   "title": "Oldest queued job",
+   "description": "Grows when the worker is stopped or stuck",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 23,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "max(onx_jobs_oldest_queued_seconds)",
+     "legendFormat": "age"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 13,
+   "type": "timeseries",
+   "title": "Open alerts and incidents",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 23,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "(max by (status) (onx_alerts{status=~\"new|triaged|in_progress\"})) or on() vector(0)",
+     "legendFormat": "alerts {{status}}"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "B",
+     "expr": "max by (status) (onx_incidents)",
+     "legendFormat": "incidents {{status}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 14,
+   "type": "timeseries",
+   "title": "Approvals waiting",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 31,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "(max(onx_approvals{status=\"pending\"})) or on() vector(0)",
+     "legendFormat": "pending"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 15,
+   "type": "timeseries",
+   "title": "Connectors in error",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 31,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "(max(onx_connectors{status=\"error\"})) or on() vector(0)",
+     "legendFormat": "error"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 16,
+   "type": "timeseries",
+   "title": "Refused sign-ins (15 min)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 31,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "max(onx_auth_failures_15m)",
+     "legendFormat": "failures"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 139,
+   "type": "row",
+   "title": "Data protection",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 39,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 17,
+   "type": "stat",
+   "title": "Last complete backup",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 40,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "time() - max(onx_backup_last_success_timestamp_seconds)",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#22d3ee",
+        "value": null
+       },
+       {
+        "color": "#ff7a1a",
+        "value": 93600
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 18,
+   "type": "stat",
+   "title": "Last base backup (PITR)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 40,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "time() - max(onx_pitr_base_backup_last_success_timestamp_seconds)",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#22d3ee",
+        "value": null
+       },
+       {
+        "color": "#ff7a1a",
+        "value": 93600
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 19,
+   "type": "stat",
+   "title": "Last WAL archived",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 40,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "max(pg_stat_archiver_last_archive_age)",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#22d3ee",
+        "value": null
+       },
+       {
+        "color": "#ff7a1a",
+        "value": 3600
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 20,
+   "type": "stat",
+   "title": "Off-site copy age",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 40,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "time() - max(onx_pitr_offsite_last_success_timestamp_seconds)",
+     "legendFormat": ""
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#22d3ee",
+        "value": null
+       },
+       {
+        "color": "#ff7a1a",
+        "value": 7200
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 21,
+   "type": "timeseries",
+   "title": "PostgreSQL connections",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 44,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum(pg_stat_database_numbackends)",
+     "legendFormat": "in use"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "B",
+     "expr": "max(pg_settings_max_connections)",
+     "legendFormat": "max_connections"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {}
+  },
+  {
+   "id": 22,
+   "type": "timeseries",
+   "title": "Free disk space",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "onx-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 44,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "onx-prometheus"
+     },
+     "refId": "A",
+     "expr": "node_filesystem_avail_bytes{fstype!~\"tmpfs|ramfs|squashfs|nsfs|overlay\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|ramfs|squashfs|nsfs|overlay\"}",
+     "legendFormat": "{{mountpoint}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "options": {}
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{{- if .Values.highAvailability.podDisruptionBudgets }}
+{{- $apiMin := ternary .Values.api.autoscaling.minReplicas .Values.api.replicas .Values.api.autoscaling.enabled }}
+{{- range $comp, $replicas := dict "api" $apiMin "worker" .Values.worker.replicas "frontend" .Values.frontend.replicas }}
+{{- if gt (int $replicas) 1 }}
+---
+# node drains and cluster upgrades take down at most one {{ $comp }} pod at a time
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "onx.fullname" $ }}-{{ $comp }}
+  labels: {{- include "onx.labels" $ | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "onx.selector" (list $ $comp) | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- end }}

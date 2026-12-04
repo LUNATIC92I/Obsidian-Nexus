@@ -119,6 +119,46 @@ jobs:
           cp .env.example .env
           docker compose config -q
           docker compose -f docker-compose.yml -f docker-compose.sandbox.yml config -q
+          ONX_ALERT_WEBHOOK_URL=https://alerts.example.invalid GRAFANA_ADMIN_PASSWORD=ci \
+            docker compose -f docker-compose.yml -f docker-compose.monitoring.yml config -q
+      - name: PostgreSQL image archives WAL and takes base backups
+        run: |
+          docker build -t onx-postgres:ci infrastructure/database
+          docker network create pitr-ci
+          docker volume create pgarchive-ci; docker volume create pgsocket-ci
+          docker run -d --name pg --network pitr-ci -e POSTGRES_USER=onx -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=onx \
+            -v pgarchive-ci:/archive -v pgsocket-ci:/var/run/postgresql onx-postgres:ci \
+            postgres -c wal_level=replica -c archive_mode=on -c "archive_command=/usr/local/bin/onx-archive-wal %p %f" -c archive_timeout=5
+          for i in $(seq 1 30); do docker exec pg pg_isready -U onx -h localhost && break; sleep 2; done
+          docker exec pg psql -U onx -c "create table t(x int); insert into t values (1); select pg_switch_wal()"
+          docker run -d --name pb --user postgres -e POSTGRES_USER=onx -v pgarchive-ci:/archive -v pgsocket-ci:/var/run/postgresql \
+            --tmpfs /textfile:mode=1777 --entrypoint /usr/local/bin/onx-base-backup onx-postgres:ci
+          for i in $(seq 1 30); do docker exec pb grep -qx "onx_pitr_base_backup_last_status 1" /textfile/onx_pitr.prom && break; sleep 2; done
+          docker exec pb sh -c 'ls /archive/base/*/base.tar.gz && ls /archive/wal/*.gz && grep -x "onx_pitr_base_backup_last_status 1" /textfile/onx_pitr.prom'
+          docker rm -f pg pb
+
+  monitoring:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prometheus configuration, alert rules and their unit tests
+        run: |
+          m=infrastructure/monitoring
+          echo token > /tmp/token
+          docker run --rm -v "$PWD/$m/prometheus:/etc/prometheus:ro" -v /tmp/token:/run/secrets/onx_metrics_token:ro \
+            --entrypoint promtool prom/prometheus:v3.16.0 check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/$m/prometheus:/p:ro" -w /p/tests --entrypoint promtool prom/prometheus:v3.16.0 test rules onx.test.yml
+          docker run --rm -v "$PWD/infrastructure/helm/obsidian-nexus/files:/p:ro" --entrypoint sh prom/prometheus:v3.16.0 \
+            -c 'sed "s/{{INSTANCES}}/3/" /p/prometheus-rules.yml > /tmp/r.yml && promtool check rules /tmp/r.yml'
+          python3 scripts/check-rule-copies.py
+      - name: Alertmanager configuration
+        run: |
+          echo https://alerts.example.invalid > /tmp/url
+          docker run --rm -v "$PWD/infrastructure/monitoring/alertmanager:/a:ro" -v /tmp/url:/run/secrets/onx_alert_webhook_url:ro \
+            --entrypoint amtool prom/alertmanager:v0.35.1 check-config /a/alertmanager.yml
+      - name: Grafana dashboard is valid JSON and uses the provisioned data source
+        run: |
+          python3 -c "import json; d = json.load(open('infrastructure/monitoring/grafana/dashboards/onx-overview.json')); assert all(p['datasource']['uid'] == 'onx-prometheus' for p in d['panels'] if p['type'] != 'row')"
 
   kubernetes:
     runs-on: ubuntu-latest
@@ -137,10 +177,13 @@ jobs:
           helm template onx "$chart" -n onx > chart-default.yaml
           helm template onx "$chart" -n onx -f "$chart/ci/external-services.yaml" > chart-external.yaml
           # invalid values must be refused
-          for bad in "postgresql.mode=external" "config.ONX_SANDBOX=docker" "redis.mode=none" "api.replicas=6" "config.ONX_METRICS_TOKEN=x"; do
+          # high availability, continuous backup and monitoring together
+          helm template onx "$chart" -n onx -f "$chart/ci/high-availability.yaml" > chart-ha.yaml
+          for bad in "postgresql.mode=external" "config.ONX_SANDBOX=docker" "redis.mode=none" "api.replicas=6" "config.ONX_METRICS_TOKEN=x" \
+                     "postgresql.cloudnativepg.backup.enabled=true" "postgresql.cloudnativepg.synchronousReplicas=3" "api.autoscaling.enabled=true"; do
             if helm template onx "$chart" --set "$bad" > /dev/null 2>&1; then echo "accepted invalid value $bad"; exit 1; fi
           done
-          for f in chart-default.yaml chart-external.yaml; do
+          for f in chart-default.yaml chart-external.yaml chart-ha.yaml; do
             docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.31.0 \
               -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' - < "$f"

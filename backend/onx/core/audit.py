@@ -4,13 +4,16 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from onx.core.security import sha256_hex
 from onx.models import AuditLog, utcnow
 
 GENESIS = "0" * 64
+# Appends are serialized: two requests reading the same last hash would fork the chain, and the
+# verification would then report tampering. The lock lasts until the caller's transaction ends.
+APPEND_LOCK = 7_403_121
 
 
 def _canonical(entry: AuditLog) -> bytes:
@@ -28,6 +31,8 @@ def _canonical(entry: AuditLog) -> bytes:
 
 def record(db: Session, actor: str, action: str, resource: str = "", outcome: str = "success",
            details: dict | None = None, ip: str = "", actor_type: str = "user", commit: bool = True) -> AuditLog:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": APPEND_LOCK})
     last = db.execute(select(AuditLog.hash).order_by(AuditLog.id.desc()).limit(1)).scalar()
     entry = AuditLog(ts=utcnow(), actor=actor, actor_type=actor_type, action=action, resource=resource,
                      outcome=outcome, ip=ip, details=_jsonable(details or {}), prev_hash=last or GENESIS)

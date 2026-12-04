@@ -54,7 +54,10 @@ docker compose exec -T postgres psql -U onx -d onx < infrastructure/database/har
 
 Open `https://localhost`. Details, hardening and the tool sandbox are in
 `documentation/03-installation.md`. Production checklist, metrics and logs, measured capacity,
-backup and restore: `documentation/04-operations.md`.
+backup and restore: `documentation/04-operations.md`. That guide also covers:
+* monitoring and alerting with `docker-compose.monitoring.yml`;
+* continuous PostgreSQL backup with point-in-time recovery (`scripts/pitr-restore.sh`);
+* high availability on Kubernetes with the Helm chart.
 
 ## Security model (summary)
 

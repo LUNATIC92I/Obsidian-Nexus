@@ -1,5 +1,11 @@
 {{- if eq .Values.postgresql.mode "cloudnativepg" }}
 {{- $pg := .Values.postgresql.cloudnativepg }}
+{{- if and $pg.backup.enabled (not (and $pg.backup.destinationPath $pg.backup.credentialsSecret)) }}
+{{- fail "postgresql.cloudnativepg.backup needs destinationPath and credentialsSecret" }}
+{{- end }}
+{{- if ge (int $pg.synchronousReplicas) (int $pg.instances) }}
+{{- fail "postgresql.cloudnativepg.synchronousReplicas must be lower than instances" }}
+{{- end }}
 # PostgreSQL managed by the CloudNativePG operator (https://cloudnative-pg.io), installed separately.
 # The operator creates the Secret <cluster>-app whose "uri" key the api and worker read.
 apiVersion: postgresql.cnpg.io/v1
@@ -9,6 +15,11 @@ metadata:
   labels: {{- include "onx.labels" . | nindent 4 }}
 spec:
   instances: {{ $pg.instances }}
+  primaryUpdateStrategy: unsupervised   # rolling updates switch the primary over to an updated replica
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: {{ $pg.podAntiAffinityType }}
   bootstrap:
     initdb: { database: onx, owner: onx }
   storage:
@@ -19,5 +30,50 @@ spec:
   postgresql:
     parameters:
       max_connections: {{ .Values.postgresql.maxConnections | quote }}
+    {{- if gt (int $pg.synchronousReplicas) 0 }}
+    synchronous: { method: any, number: {{ $pg.synchronousReplicas }} }
+    {{- end }}
+  {{- if $pg.backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: { barmanObjectName: {{ include "onx.pgCluster" . }}-backup }
+  {{- end }}
   resources: {{- toYaml $pg.resources | nindent 4 }}
+{{- end }}
+{{- if and (eq .Values.postgresql.mode "cloudnativepg") .Values.postgresql.cloudnativepg.backup.enabled }}
+{{- $b := .Values.postgresql.cloudnativepg.backup }}
+---
+# Where the Barman Cloud plugin archives WAL segments and base backups. Restore to a point in time:
+# README.md, "Point-in-time recovery".
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ include "onx.pgCluster" . }}-backup
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  retentionPolicy: {{ $b.retentionPolicy | quote }}
+  configuration:
+    destinationPath: {{ $b.destinationPath | quote }}
+    {{- with $b.endpointURL }}
+    endpointURL: {{ . | quote }}
+    {{- end }}
+    s3Credentials:
+      accessKeyId: { name: {{ $b.credentialsSecret }}, key: ACCESS_KEY_ID }
+      secretAccessKey: { name: {{ $b.credentialsSecret }}, key: ACCESS_SECRET_KEY }
+    wal: { compression: gzip }
+    data: { compression: gzip }
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ include "onx.pgCluster" . }}-daily
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  cluster: { name: {{ include "onx.pgCluster" . }} }
+  schedule: {{ $b.schedule | quote }}
+  immediate: true            # a first base backup right after installation
+  backupOwnerReference: self
+  method: plugin
+  pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
 {{- end }}

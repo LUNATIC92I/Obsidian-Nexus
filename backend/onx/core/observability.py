@@ -119,6 +119,9 @@ class Metrics:
                       "# HELP onx_process_start_time_seconds Start time of this API process.",
                       "# TYPE onx_process_start_time_seconds gauge", f"onx_process_start_time_seconds {self.started:.0f}"]
         if db is not None:
+            lines += ["# HELP onx_dependency_up 1 when the service answers from this API process (database: implied by this scrape).",
+                      "# TYPE onx_dependency_up gauge", 'onx_dependency_up{name="database"} 1']
+            lines += [f'onx_dependency_up{{name="{k}"}} {int(v)}' for k, v in dependencies().items()]
             lines += _business(db, esc)
         return "\n".join(lines) + "\n"
 
@@ -145,9 +148,62 @@ def _business(db, esc) -> list[str]:
         from datetime import datetime
         ts = oldest if oldest.tzinfo else oldest.replace(tzinfo=UTC)
         age = max(0.0, (datetime.now(UTC) - ts).total_seconds())
+    out += _security_and_backup(db)
     out += ["# HELP onx_jobs_oldest_queued_seconds Age of the oldest queued job (a stalled worker makes it grow).",
             "# TYPE onx_jobs_oldest_queued_seconds gauge", f"onx_jobs_oldest_queued_seconds {age:.0f}"]
     return out
 
 
 metrics = Metrics()
+
+
+def _security_and_backup(db) -> list[str]:
+    from datetime import UTC, datetime, timedelta
+
+    from onx.core.control import get_setting, kill_switch_engaged
+    from onx.models import AuditLog
+    since = datetime.now(UTC) - timedelta(minutes=15)
+    failed = db.execute(select(func.count()).select_from(AuditLog).where(
+        AuditLog.ts >= since, AuditLog.action.like("auth.%"), AuditLog.outcome.in_(["failure", "denied"]))).scalar() or 0
+    backup = get_setting(db, BACKUP_KEY, {})
+    out = ["# HELP onx_auth_failures_15m Refused sign-ins and second factors in the last 15 minutes (audit log).",
+           "# TYPE onx_auth_failures_15m gauge", f"onx_auth_failures_15m {failed}",
+           "# HELP onx_kill_switch_engaged 1 while the agent kill switch stops autonomous actions.",
+           "# TYPE onx_kill_switch_engaged gauge", f"onx_kill_switch_engaged {int(kill_switch_engaged(db))}"]
+    if backup.get("ts"):
+        out += ["# HELP onx_backup_last_success_timestamp_seconds End of the last complete backup (scripts/backup.sh).",
+                "# TYPE onx_backup_last_success_timestamp_seconds gauge",
+                f"onx_backup_last_success_timestamp_seconds {datetime.fromisoformat(backup['ts']).timestamp():.0f}",
+                "# HELP onx_backup_last_size_bytes Size of the last complete backup.",
+                "# TYPE onx_backup_last_size_bytes gauge", f"onx_backup_last_size_bytes {int(backup.get('bytes', 0))}"]
+    return out
+
+
+BACKUP_KEY = "operations.last_backup"
+
+
+def dependencies() -> dict[str, bool]:
+    """Each service the platform needs, checked with a short timeout (at most a few seconds per scrape)."""
+    from onx.config import get_settings
+    s = get_settings()
+    out: dict[str, bool] = {}
+    if s.redis_url:
+        try:
+            import redis
+            out["redis"] = bool(redis.Redis.from_url(s.redis_url, socket_timeout=2, socket_connect_timeout=2).ping())
+        except Exception:
+            out["redis"] = False
+    from onx.soc import eventstore
+    if eventstore.enabled():
+        try:
+            import httpx
+            status = httpx.get(f"{s.opensearch_url}/_cluster/health", timeout=2).json().get("status")
+            out["opensearch"] = status in ("green", "yellow")  # yellow: single node without replicas
+        except Exception:
+            out["opensearch"] = False
+    try:
+        from onx.core.storage import get_storage
+        out["object_storage"] = bool(get_storage().healthy())
+    except Exception:
+        out["object_storage"] = False
+    return out

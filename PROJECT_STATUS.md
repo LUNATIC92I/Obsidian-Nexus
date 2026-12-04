@@ -68,6 +68,17 @@ Last update: 2026-12-03. Version 1.0.0.
   `/api/ready`; Prometheus metrics behind a token; admission control; maintenance under an advisory
   lock across replicas; dependencies locked with hashes; backup and restore scripts with a tested
   restore; k6 load test. See `documentation/04-operations.md`.
+* Monitoring and alerting (`docker-compose.monitoring.yml`): Prometheus, Alertmanager, Grafana with a
+  provisioned dashboard, PostgreSQL, Redis and host exporters. 23 alert rules unit-tested with promtool,
+  delivered to a webhook. API metrics now include dependency status, refused sign-ins, the emergency
+  stop and the age of the last backup.
+* Continuous PostgreSQL backup: WAL archiving every 60 s at most, daily base backups, off-site copy to
+  an S3 bucket, `scripts/pitr-restore.sh` for point-in-time recovery; scheduled complete backups with
+  systemd.
+* Kubernetes high availability in the Helm chart: 3 CloudNativePG instances with anti-affinity and
+  optional synchronous replication, continuous backup through the Barman Cloud plugin,
+  PodDisruptionBudgets, topology spread, API autoscaling, ServiceMonitor, PodMonitor and
+  PrometheusRule.
 * Docs: README, research matrix, architecture, installation guide, operations guide.
 * CI (`.github/workflows/ci.yml`): ruff, backend tests on SQLite then on PostgreSQL and Redis
   (installed from the hashed lock), pip-audit, npm audit, frontend build, Vitest component tests,
@@ -82,14 +93,17 @@ Last update: 2026-12-03. Version 1.0.0.
 | Forcepoint, Varonis | Ingest only (syslog/CEF), no API polling |
 | HexStrike AI, PentAGI connectors | Partial: connection test only; ONX runs its own tools through its gateway, and tasks are not yet delegated to these servers |
 | CAIRN (Cisco Talos) | Planned: no public API is available, so the connector is an extension point and is shown as "not available" |
-| Kubernetes | Helm chart (with optional CloudNativePG PostgreSQL and Redis) and Kustomize base validated, not installed on a cluster; the tool sandbox is not supported on Kubernetes |
+| Kubernetes | Helm chart (high availability, continuous backup, monitoring) and Kustomize base validated, not installed on a cluster; no failover test yet; the internal Redis is a single pod; the tool sandbox is not supported on Kubernetes |
 
 ## To develop next
 
 1. Test the connectors against real tenants or vendor sandboxes. They follow the vendors' public API
    documentation but have only been tested with mocked responses.
 2. SAML single sign-on, and per-tenant isolation (one deployment serving several organisations).
-3. Install the Helm chart on a real cluster with the CloudNativePG operator (see Tests performed).
+3. Install the Helm chart on a real cluster with the CloudNativePG operator and the Barman Cloud
+   plugin, then test a failover and a point-in-time recovery there.
+4. Point the off-site copy (`ONX_PITR_S3_*`) at a bucket in another site, and copy the complete
+   backups and the evidence bucket there too.
 
 ## Problems encountered and limits
 
@@ -164,6 +178,10 @@ Last update: 2026-12-03. Version 1.0.0.
 * **OpenSearch mirror.** Bulk responses with item errors were treated as success, and the
   retention purge left expired events in the mirror. Both fixed. `python -m onx.manage
   reindex-events` rebuilds the mirror.
+* **Audit chain forks under load.** The audit log read the last hash and appended without a lock,
+  so concurrent requests forked the chain: 178 forks in 5,480 entries after the load test and the ZAP
+  scan, which made the verification report tampering. Found during the point-in-time recovery drill.
+  Fixed with a PostgreSQL transaction lock around each append.
 * **Backup gap.** The first backup script copied no evidence: `mc mirror` could not write and
   still reported success. The script now runs it with the right user and compares object counts.
 * **Vulnerable images.**
@@ -192,13 +210,18 @@ Last update: 2026-12-03. Version 1.0.0.
 | Test | Result |
 |---|---|
 | Lint (`ruff check`, rules E, F, W, I, B, UP, S, SIM, RUF, PIE, PERF) | Clean |
-| Backend suite, SQLite | 117 passed, 1 skipped (needs Redis) |
-| Backend suite on PostgreSQL 16 and Redis | 118 passed |
+| Backend suite, SQLite | 119 passed, 1 skipped (needs Redis) |
+| Backend suite on PostgreSQL 16 | 120 passed, 1 skipped (needs Redis) |
 | Route authorization | 152 routes: only the 6 sign-in routes are anonymous, every other route names a permission; no async route takes a database session |
 | Dependency audit | `pip-audit` on the hashed lock (49 packages) and `npm audit --omit=dev`: no known vulnerability |
 | Image scan (Trivy, high and critical with a fix) | API and console images: none. Rebuilt PostgreSQL, Redis and nginx images: none in the OS packages; PostgreSQL's `gosu` binary has Go standard library findings until upstream rebuilds it |
 | Load test (k6, Compose stack in production mode, one 4-vCPU host) | 50 reads/s + 1,000 events/s for 2 min: 0 errors, p95 96 ms (reads) and 136 ms (200-event batches). Past capacity (up to 8x): 0 errors, latency bounded by admission control. One API process: about 76 req/s; two replicas: about 112 req/s |
 | Backup and restore | 472,600 events and evidence in object storage. All volumes were deleted, then the backup was restored into a fresh stack in 46 s. Row counts were identical, the evidence SHA-256 matched, a connector secret still decrypted and full-text search worked after reindexing |
+| Alerting drills (Compose, monitoring overlay, local webhook receiver) | Redis stopped: RedisDown notified after 1 min 54 s, OnxDependencyDown after 2 min 50 s, both resolved after restart. Worker stopped with a queued job: OnxWorkerStalled notified at 15 min (10 min threshold + 5 min). Emergency stop and a host disk at 12 % free notified. Grafana dashboard showed every panel with data |
+| Alert rules | `promtool test rules`: API down, worker stalled, one replica losing Redis, error rate, backup age, base backup failure, WAL archiving failures, no backup ever recorded |
+| Point-in-time recovery | 472,600 events deleted on purpose, then `pitr-restore.sh` to 3 seconds before: all events back in PostgreSQL and OpenSearch, the later marker row absent, 69 s, new time line with an immediate base backup |
+| Audit chain under concurrency | 8 threads x 10 appends on PostgreSQL: one chain (the test fails without the fix). Lab: 300 concurrent ingest requests through the proxy, 88 new entries, no fork |
+| Helm chart, high availability values | Autoscaling, synchronous replication, Barman Cloud backup and monitoring on: 26 resources valid under kubeconform strict, including ObjectStore, ScheduledBackup, ServiceMonitor, PodMonitor and PrometheusRule; inconsistent values refused |
 | Production start-up checks | Placeholder keys, a non-Fernet key, SQLite and demo data were all reported at once and the API refused to start |
 | OWASP ZAP, own lab instance in production mode | API scan (OpenAPI, authenticated, active), final run: 0 failures, 0 server errors in about 33,000 requests, 68 routes reached; 1 warning by design (client IPs in the audit log). Console baseline through the edge proxy: 0 failures, 4 accepted warnings |
 | GitHub Actions (run 47311151737, commit 8a03e29) | All 4 jobs passed, including the new pip-audit, npm audit, Trivy and MIME type checks |

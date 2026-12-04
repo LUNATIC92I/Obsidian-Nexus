@@ -32,8 +32,13 @@ def test_reindex_events_rebuilds_the_mirror(client, admin, monkeypatch):
     get_settings.cache_clear()
     from onx.soc import eventstore
     monkeypatch.setattr(eventstore.httpx, "post", fake_post)
+    dropped = []
+    monkeypatch.setattr(eventstore.httpx, "delete", lambda url, timeout=None: dropped.append(url) or httpx.Response(404, request=httpx.Request("DELETE", url)))
     try:
         assert manage.main(["reindex-events", "--batch", "2"]) == 0
+        assert dropped == []
+        sent.clear()
+        assert manage.main(["reindex-events", "--batch", "2", "--reset"]) == 0  # 404: no mirror yet is fine
     finally:
         get_settings.cache_clear()
     from onx.db import SessionLocal
@@ -41,6 +46,7 @@ def test_reindex_events_rebuilds_the_mirror(client, admin, monkeypatch):
     with SessionLocal() as db:
         total = db.query(SecurityEvent).count()
     assert len(sent) == total >= 5
+    assert dropped == ["http://opensearch.invalid:9200/onx-events"]
     assert "raw" not in json.loads(sent[0])
 
 

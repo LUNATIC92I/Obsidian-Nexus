@@ -37,4 +37,7 @@ echo "API data volume"
 $COMPOSE run --rm -T --no-deps -v "$OUT:/backup" --user 0 --entrypoint /bin/sh api -c 'tar -C /app/data -czf /backup/apidata.tar.gz .'
 
 (cd "$OUT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+BYTES=$(du -sk "$OUT" | cut -f1); BYTES=$((BYTES * 1024))
+# exported as onx_backup_last_success_timestamp_seconds: the BackupStale alert fires when backups stop
+$COMPOSE exec -T api python -m onx.manage record-backup --location "$OUT" --bytes "$BYTES" >/dev/null
 echo "backup written to $OUT ($(du -sh "$OUT" | cut -f1)); schema $(cat "$OUT/schema-version")"

@@ -41,6 +41,11 @@ class LocalStorage:
     def exists(self, key: str) -> bool:
         return self._path(key).exists()
 
+    def healthy(self) -> bool:
+        import os
+        self.root.mkdir(parents=True, exist_ok=True)
+        return os.access(self.root, os.W_OK)
+
 
 class S3Storage:
     def __init__(self) -> None:
@@ -57,6 +62,13 @@ class S3Storage:
 
     def get(self, key: str) -> bytes:
         return self.client.get_object(Bucket=self.bucket, Key=_check_key(key))["Body"].read()
+
+    def healthy(self) -> bool:
+        try:
+            self.client.head_bucket(Bucket=self.bucket)
+            return True
+        except Exception:
+            return False
 
     def exists(self, key: str) -> bool:
         try:

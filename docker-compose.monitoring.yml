@@ -1,0 +1,106 @@
+# OBSIDIAN NEXUS monitoring: Prometheus, Alertmanager, Grafana and exporters, beside the main stack.
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+# Needs in .env: ONX_METRICS_TOKEN (24+ characters), ONX_ALERT_WEBHOOK_URL, GRAFANA_ADMIN_PASSWORD.
+# Grafana listens on 127.0.0.1:3000 only: reach it through an SSH tunnel or your own authenticated proxy.
+# Prometheus and Alertmanager are not published at all. Services that receive a secret cannot have a
+# read-only root file system: Compose copies environment-sourced secrets into the container.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
+    volumes:
+      - ./infrastructure/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - promdata:/prometheus
+    secrets: [onx_metrics_token]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [backend, monitoring]
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    restart: unless-stopped
+    command: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager]
+    volumes:
+      - ./infrastructure/monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - amdata:/alertmanager
+    secrets: [onx_alert_webhook_url]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [monitoring]   # not internal: it delivers notifications outside
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
+    volumes:
+      - ./infrastructure/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    secrets: [grafana_admin_password]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [monitoring]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: postgres:5432/${POSTGRES_DB:-onx}?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:-onx}
+      DATA_SOURCE_PASS_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [backend]
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0
+    restart: unless-stopped
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [backend]
+
+  # Host disk and memory. ONX_HOST_ROOT=/ reads the host's file systems (read-only); the textfile
+  # directory carries the continuous backup status written by pitr-backup.
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    restart: unless-stopped
+    command: [--path.rootfs=/host, --collector.textfile.directory=/textfile]
+    volumes:
+      - ${ONX_HOST_ROOT:-/}:/host:ro,rslave
+      - opsmetrics:/textfile:ro
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [backend]
+
+volumes: { promdata: {}, amdata: {}, grafanadata: {} }
+
+networks:
+  monitoring: {}
+
+secrets:
+  onx_metrics_token: { environment: ONX_METRICS_TOKEN }
+  onx_alert_webhook_url: { environment: ONX_ALERT_WEBHOOK_URL }
+  grafana_admin_password: { environment: GRAFANA_ADMIN_PASSWORD }
+  postgres_password: { environment: POSTGRES_PASSWORD }

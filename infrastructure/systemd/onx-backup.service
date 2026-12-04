@@ -1,0 +1,18 @@
+# Complete backup of a Compose deployment (scripts/backup.sh). Install:
+#   sudo cp infrastructure/systemd/onx-backup.* /etc/systemd/system/
+#   edit WorkingDirectory and the destination below, then
+#   sudo systemctl daemon-reload && sudo systemctl enable --now onx-backup.timer
+# A failed run leaves onx_backup_last_success_timestamp_seconds unchanged: the OnxBackupStale alert fires.
+[Unit]
+Description=OBSIDIAN NEXUS complete backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/obsidian-nexus
+ExecStart=/opt/obsidian-nexus/scripts/backup.sh /srv/backups
+# keep the last 14 complete backups
+ExecStartPost=/bin/sh -c 'ls -1d /srv/backups/onx-* | sort | head -n -14 | xargs -r rm -rf'
+Nice=10
+IOSchedulingClass=idle

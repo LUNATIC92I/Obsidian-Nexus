@@ -1,0 +1,33 @@
+# OBSIDIAN NEXUS monitoring: scrapes every API replica, the exporters and itself.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files: [/etc/prometheus/rules/*.yml]
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
+
+scrape_configs:
+  # one target per API replica (docker compose up --scale api=N): the A records of the service name
+  - job_name: onx-api
+    metrics_path: /api/metrics
+    authorization: { credentials_file: /run/secrets/onx_metrics_token }
+    dns_sd_configs: [{ names: [api], type: A, port: 8000, refresh_interval: 30s }]
+
+  - job_name: postgres
+    static_configs: [{ targets: ["postgres-exporter:9187"] }]
+
+  - job_name: redis
+    static_configs: [{ targets: ["redis-exporter:9121"] }]
+
+  # host disk and memory, plus the continuous backup status written by pitr-backup (textfile collector)
+  - job_name: node
+    static_configs: [{ targets: ["node-exporter:9100"] }]
+
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+
+  - job_name: alertmanager
+    static_configs: [{ targets: ["alertmanager:9093"] }]

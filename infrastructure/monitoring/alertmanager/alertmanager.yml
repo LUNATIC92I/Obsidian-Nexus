@@ -1,0 +1,36 @@
+# Alert delivery. The default receiver posts every alert as JSON to the URL in the secret
+# onx_alert_webhook_url (ONX_ALERT_WEBHOOK_URL): a chat incoming webhook gateway, an incident tool,
+# or any HTTP endpoint. Examples for e-mail and Slack are below; secrets go in files, never inline.
+route:
+  receiver: ops
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # always firing: proves the alert path works. Route it to a dead man's switch service if you have one.
+    - matchers: [alertname = Watchdog]
+      receiver: blackhole
+
+receivers:
+  - name: ops
+    webhook_configs:
+      - url_file: /run/secrets/onx_alert_webhook_url
+        send_resolved: true
+    # email_configs:
+    #   - to: soc-oncall@example.org
+    #     from: onx-alerts@example.org
+    #     smarthost: smtp.example.org:587
+    #     auth_username: onx-alerts@example.org
+    #     auth_password_file: /run/secrets/onx_smtp_password
+    # slack_configs:
+    #   - api_url_file: /run/secrets/onx_slack_webhook_url
+    #     channel: "#soc-oncall"
+    #     send_resolved: true
+  - name: blackhole
+
+inhibit_rules:
+  # the API being down explains every other API-side alert
+  - source_matchers: [alertname = OnxApiDown]
+    target_matchers: [component = api]
+    equal: []

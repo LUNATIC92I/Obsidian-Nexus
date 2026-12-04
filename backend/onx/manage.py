@@ -3,6 +3,7 @@
   check-config     report what ONX_ENV=production would refuse, without starting the API
   migrate          apply database migrations (the API also does it at start unless ONX_AUTO_MIGRATE=false)
   reindex-events   rebuild the OpenSearch mirror from PostgreSQL (after a restore or an indexing outage)
+  record-backup    note a completed backup (scripts/backup.sh calls it); exported as a metric for alerting
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ def migrate() -> int:
     return 0
 
 
-def reindex_events(batch: int) -> int:
+def reindex_events(batch: int, reset: bool = False) -> int:
     from sqlalchemy import select
 
     from onx.db import SessionLocal
@@ -42,6 +43,9 @@ def reindex_events(batch: int) -> int:
     if not eventstore.enabled():
         print("OpenSearch is not configured (ONX_EVENT_STORE=opensearch and ONX_OPENSEARCH_URL)", file=sys.stderr)
         return 2
+    if reset:  # events that are no longer in the database must leave the mirror too
+        eventstore.drop_index()
+        print("OpenSearch mirror removed")
     done, last = 0, 0
     cols = [SecurityEvent.id, *(getattr(SecurityEvent, c) for c in EVENT_COLUMNS if c != "raw")]
     with SessionLocal() as db:
@@ -56,6 +60,21 @@ def reindex_events(batch: int) -> int:
     return 0
 
 
+def record_backup(location: str, size: int) -> int:
+    from datetime import UTC, datetime
+
+    from onx.core import audit
+    from onx.core.control import put_setting
+    from onx.core.observability import BACKUP_KEY
+    from onx.db import SessionLocal
+    ts = datetime.now(UTC).isoformat()
+    with SessionLocal() as db:
+        put_setting(db, BACKUP_KEY, {"ts": ts, "location": location, "bytes": size}, "system")
+        audit.record(db, "system", "backup.completed", details={"location": location, "bytes": size}, actor_type="system")
+    print(f"backup recorded at {ts}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m onx.manage", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -63,12 +82,18 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("migrate")
     r = sub.add_parser("reindex-events")
     r.add_argument("--batch", type=int, default=2000)
+    r.add_argument("--reset", action="store_true", help="remove the mirror first (after a point-in-time recovery)")
+    b = sub.add_parser("record-backup")
+    b.add_argument("--location", required=True)
+    b.add_argument("--bytes", type=int, default=0)
     a = ap.parse_args(argv)
     if a.cmd == "check-config":
         return check_config()
     if a.cmd == "migrate":
         return migrate()
-    return reindex_events(a.batch)
+    if a.cmd == "record-backup":
+        return record_backup(a.location, a.bytes)
+    return reindex_events(a.batch, a.reset)
 
 
 if __name__ == "__main__":

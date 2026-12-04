@@ -44,6 +44,13 @@ def index_events(events: list[dict], raise_errors: bool = False) -> int:
     return len(events) - len(failed)
 
 
+def drop_index() -> None:
+    """Removes the whole mirror (before a full rebuild, after the database was restored to an earlier point)."""
+    r = httpx.delete(f"{get_settings().opensearch_url}/{INDEX}", timeout=30)
+    if r.status_code != 404:
+        r.raise_for_status()
+
+
 def delete_before(cutoff_iso: str) -> None:
     """Retention: removes mirrored events older than the cutoff, as the SQL purge does."""
     if not enabled():

@@ -63,12 +63,65 @@ The edge proxy logs the same `request_id` in its own JSON access log, and the AP
 | `onx_alerts`, `onx_incidents`, `onx_approvals`, `onx_tool_executions`, `onx_missions`, `onx_connectors` | gauges by status, read from the database at scrape time |
 | `onx_websocket_clients` | open live-update connections |
 
-Suggested alerts:
-* `/api/ready` failing;
-* `rate(onx_requests_rejected_total[5m]) > 0`;
-* `onx_jobs_oldest_queued_seconds > 600`;
-* `onx_approvals{status="pending"}` above zero for longer than your approval service level;
-* `onx_connectors{status="error"} > 0`.
+| `onx_dependency_up{name}` | 1 when the API reaches the database, Redis, OpenSearch and object storage; the metrics endpoint still answers with `database` at 0 when PostgreSQL is down |
+| `onx_auth_failures_15m` | refused sign-ins and second factors in the last 15 minutes, from the audit log |
+| `onx_kill_switch_engaged` | 1 while the emergency stop halts autonomous agent actions |
+| `onx_backup_last_success_timestamp_seconds`, `onx_backup_last_size_bytes` | last complete backup recorded by `scripts/backup.sh` |
+
+## Monitoring and alerting
+
+`docker-compose.monitoring.yml` adds Prometheus, Alertmanager, Grafana and exporters for PostgreSQL,
+Redis and the host.
+
+```sh
+# in .env: ONX_METRICS_TOKEN (24+ characters), ONX_ALERT_WEBHOOK_URL, GRAFANA_ADMIN_PASSWORD
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+```
+
+* **Prometheus** scrapes each API replica (DNS discovery of the `api` service, so `--scale api=N` is
+  followed), PostgreSQL (including WAL archiving status), Redis and the host. It is not published.
+* **Alertmanager** posts each alert, and its resolution, as JSON to `ONX_ALERT_WEBHOOK_URL`. E-mail and
+  Slack receivers are commented in `infrastructure/monitoring/alertmanager/alertmanager.yml`.
+* **Grafana** listens on `127.0.0.1:3000` only, with the dashboard "OBSIDIAN NEXUS, operations"
+  provisioned: service status, traffic and latency, background work, data protection.
+  Reach it through an SSH tunnel or your own authenticated proxy.
+
+![Grafana dashboard during the alerting drills: the oldest queued job grows while the worker is stopped](screenshots/grafana-operations.png)
+
+**Alert rules** (`infrastructure/monitoring/prometheus/rules/onx.yml`, unit-tested with
+`promtool test rules`):
+
+| Alert | Severity | Condition |
+|---|---|---|
+| OnxApiDown | critical | an API replica does not answer for 2 minutes |
+| OnxDependencyDown | critical | a replica cannot reach the database, Redis, OpenSearch or object storage for 2 minutes |
+| OnxWorkerStalled | critical | the oldest queued job is older than 10 minutes, for 5 minutes |
+| OnxHighErrorRate | warning | more than 5 % server errors for 10 minutes |
+| OnxSlowRequests | warning | 95th percentile latency above 2 s for 15 minutes |
+| OnxRequestsRejected | warning | admission control refuses requests: add replicas |
+| OnxConnectorErrors | warning | a connector in error for 15 minutes |
+| OnxApprovalsWaiting | info | an approval request waiting more than 4 hours |
+| OnxKillSwitchEngaged | warning | the emergency stop is engaged |
+| OnxSignInFailures | warning | more than 20 refused sign-ins in 15 minutes |
+| OnxBackupStale, OnxBackupNeverRecorded | warning | no complete backup for 26 hours |
+| OnxPitrBaseBackupStale, OnxPitrBaseBackupFailed | critical | no base backup for 26 hours, or the last one failed |
+| OnxPitrOffsiteCopyStale | critical | the off-site copy is more than 2 hours behind |
+| PostgresWalArchivingFailing, PostgresWalArchiveStale | critical, warning | WAL archiving fails, or nothing archived for an hour |
+| PostgresDown, PostgresConnectionsHigh, RedisDown | critical, warning | database or Redis down, connections above 80 % |
+| DiskSpaceLow | warning | less than 15 % free on a host file system |
+| ExporterDown | warning | a monitoring target is down |
+| Watchdog | none | always firing: route it to a dead man's switch |
+
+**Test result.** The drills ran on the Compose lab stack with every service, exporter and the
+monitoring overlay. Alerts went to a local HTTP receiver.
+
+| Drill | Notification received |
+|---|---|
+| Redis stopped at 10:26:41 | RedisDown at 10:28:35, OnxDependencyDown (redis) at 10:29:31 |
+| Worker stopped, one job queued at 10:30:34 | OnxWorkerStalled at 10:46:31 (10-minute threshold, then 5 minutes pending) |
+| Redis restarted | both alerts resolved at 10:33:35 and 10:34:31 |
+| Emergency stop engaged (by the earlier ZAP scan) | OnxKillSwitchEngaged |
+| Host root file system 12 % free | DiskSpaceLow (a true condition on the lab host) |
 
 ## Capacity
 
@@ -139,8 +192,59 @@ storage. It removed every volume, started a fresh stack with the same secrets, t
 
 **Not in the backup.**
 * The `.env` file and the TLS certificate.
-* On Kubernetes with CloudNativePG, the operator's own backups (`barmanObjectStore`) are the
-  better tool for the database.
+* Copy `/srv/backups` to another site as well: the backup directory is on this host.
+
+**Schedule.** `infrastructure/systemd/onx-backup.service` and `onx-backup.timer` run the backup
+daily at 01:30 UTC and keep the last 14. Each complete backup is recorded with
+`python -m onx.manage record-backup`, exported as `onx_backup_last_success_timestamp_seconds`; the
+OnxBackupStale alert fires when backups stop.
+
+## Continuous backup and point-in-time recovery
+
+The daily backup loses up to a day of data. The continuous backup reduces that to about a minute
+for the database:
+
+* **WAL archiving.** PostgreSQL archives each WAL segment, compressed, to the `pgarchive` volume.
+  It archives at least every `ONX_PITR_ARCHIVE_TIMEOUT` seconds (60) while there are writes. A
+  segment is never overwritten.
+* **Base backups.** The `pitr-backup` service takes a compressed base backup every
+  `ONX_PITR_BASE_INTERVAL_HOURS` (24) and keeps `ONX_PITR_KEEP` of them (7). It removes the WAL
+  that no kept base backup needs.
+* **Off-site copy.** The `pitr-offsite` service copies the archive to an S3 bucket every
+  `ONX_PITR_SYNC_SECONDS` (60), and never deletes anything remotely. The default target is a bucket
+  on the local MinIO: it does **not** survive the loss of the host. Set `ONX_PITR_S3_*` to a bucket in
+  another site or provider, with a lifecycle rule or object lock for retention.
+
+All three report to Prometheus through the node exporter, and alerts fire when one stops.
+
+```sh
+scripts/pitr-restore.sh --target "2026-12-04 10:30:00" --yes    # the database as it was at that UTC time
+scripts/pitr-restore.sh --target latest --yes                    # everything archived (after a disk loss)
+scripts/pitr-restore.sh --target latest --from-offsite --yes     # this host's archive is lost too
+```
+
+The restore:
+1. Stops the application and the database.
+2. Keeps the current data directory as `pre-restore-<time>.tar.gz` in the archive volume.
+3. Starts from the last base backup before the target and replays the archived WAL up to it.
+4. Restarts everything, then rebuilds the OpenSearch mirror from scratch
+   (`reindex-events --reset`), so that events after the target leave it too.
+5. Takes a new base backup at once, on the new time line.
+
+Evidence objects and the API data volume are not rolled back; use `scripts/restore.sh` for those.
+
+**Test result.** The drill ran on the Compose lab stack with 472,600 events.
+1. A marker row was written, the target time noted (10:46:56), and a second marker written.
+2. Every event was deleted, to simulate an operator mistake.
+3. `pitr-restore.sh --target "2026-12-04 10:46:56"` ran 75 seconds later.
+
+Results:
+* Duration: 69 seconds.
+* All 472,600 events were back, in PostgreSQL and in the rebuilt OpenSearch mirror.
+* Only the first marker row was present.
+* The database was on time line 2.
+* A new base backup was taken at once, and the console answered.
+* The base backup, WAL and off-site copy metrics reached Prometheus.
 
 ## Security checks performed
 
@@ -162,9 +266,38 @@ All checks ran on the platform itself and on its own lab instance, never on thir
 * Uploaded tool output over 30 MiB was silently truncated: now refused.
 * Async endpoints made blocking database calls on the event loop, which stalled the API under
   load: fixed.
+* Concurrent requests could read the same last audit entry and fork the hash chain. The load test
+  created 178 forks in 5,480 entries, and the verification then reported tampering that had not
+  happened. Appends are now serialized with a PostgreSQL transaction lock. A test with 8
+  concurrent writers fails without the lock and passes with it. Chains written before the fix
+  keep their forks: the log is append-only and is not rewritten.
 
 CI runs `pip-audit`, `npm audit` and Trivy on every push. The ZAP scans are not in CI: they need a
 running stack and about 40 minutes, so run them before each release.
+
+## High availability on Kubernetes
+
+The Helm chart (`infrastructure/helm/obsidian-nexus`) is the high-availability deployment. Compose
+runs on one host: its availability is that host's, and its protection against losing that host is
+the off-site copy above.
+
+| Component | High availability in the chart |
+|---|---|
+| API, worker, console | 2 replicas each, spread over nodes and zones; a PodDisruptionBudget keeps one up during drains; optional CPU autoscaling of the API (`api.autoscaling`) |
+| PostgreSQL | CloudNativePG cluster of 3 instances on separate nodes, automatic failover. Optional synchronous replication (`synchronousReplicas: 1`) so that a failover loses no committed transaction |
+| PostgreSQL backup | `postgresql.cloudnativepg.backup`: WAL archiving and daily base backups to an object store through the Barman Cloud plugin (CloudNativePG 1.30+, cert-manager), with a recovery window (`retentionPolicy`) |
+| Monitoring | ServiceMonitor (API), PodMonitor (PostgreSQL), PrometheusRule (the same API alerts as Compose, plus backup, archiving, replica lag and lost instances) |
+| Redis | one instance with persistence (`redis.mode=internal`). The queue and rate limits pause while Kubernetes restarts it. For no interruption, use a managed Redis (`redis.mode=external`) |
+| OpenSearch, object storage | external services (`opensearch.url`, `storage.s3`): use their own replicated deployments |
+
+The chart refuses values that could not work:
+* database connections above `max_connections` (with the API's maximum autoscaled replicas);
+* backup without a destination or credentials;
+* more synchronous replicas than instances.
+
+CI renders the chart with all of this turned on (`ci/high-availability.yaml`) and validates it with
+kubeconform. It has not been installed on a cluster here: run a failover test on yours before going
+live: `kubectl cnpg promote`, or delete the primary pod, while traffic runs.
 
 ## Upgrades
 

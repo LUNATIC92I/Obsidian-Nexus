@@ -44,9 +44,83 @@ unreadable. Keep a copy of it outside the cluster.
 * External PostgreSQL or Redis needs its URL in `secrets.values` or an existing Secret.
 * `config` takes non-secret `ONX_*` settings only; secret keys (including `ONX_METRICS_TOKEN`) and
   `ONX_SANDBOX` are refused.
-* The database connections the api and worker pools can open (`api.replicas` x 2 x `api.dbPoolSize`,
+* The database connections the api and worker pools can open (`api.replicas`, or
+  `api.autoscaling.maxReplicas` when autoscaling, x 2 x `api.dbPoolSize`,
   plus `worker.replicas` x `worker.processes` x (`worker.threads` + 3)) must stay 10 under
   `postgresql.maxConnections`, which the chart also sets on the CloudNativePG cluster.
+* `postgresql.cloudnativepg.backup.enabled` needs `destinationPath` and `credentialsSecret`.
+* `postgresql.cloudnativepg.synchronousReplicas` must be lower than `instances`.
+
+## High availability
+
+* **Application.** api, worker and console run 2 replicas, spread over nodes and zones
+  (`highAvailability.topologySpread`), with a PodDisruptionBudget of one unavailable pod
+  (`highAvailability.podDisruptionBudgets`). `api.autoscaling.enabled` adds a CPU-based
+  HorizontalPodAutoscaler.
+* **PostgreSQL.** 3 CloudNativePG instances with pod anti-affinity (`podAntiAffinityType`:
+  `preferred` or `required`) and unsupervised switchover during upgrades. With
+  `synchronousReplicas: 1`, each commit waits for one replica, so a failover loses no committed
+  transaction.
+* **Redis.** The internal Redis is a single pod with a persistent volume: background jobs pause while
+  it restarts. Use `redis.mode=external` with a managed, replicated Redis to avoid that.
+
+## Continuous backup and point-in-time recovery
+
+Requirements:
+* CloudNativePG 1.30 or newer.
+* The Barman Cloud plugin, installed in the operator namespace. It needs cert-manager:
+  `helm upgrade --install plugin-barman-cloud -n cnpg-system cnpg/plugin-barman-cloud`.
+
+```yaml
+postgresql:
+  cloudnativepg:
+    backup:
+      enabled: true
+      destinationPath: s3://onx-backups/postgresql   # a bucket in another site or provider
+      endpointURL: ""                                # S3-compatible service URL; empty for AWS
+      credentialsSecret: onx-backup-s3               # keys ACCESS_KEY_ID, ACCESS_SECRET_KEY
+      retentionPolicy: 30d
+      schedule: "0 0 2 * * *"
+```
+
+The chart then creates:
+* an `ObjectStore`;
+* the WAL archiver plugin on the cluster;
+* a daily `ScheduledBackup`, with a first backup right after installation.
+
+To recover to a point in time, create a new cluster from the object store. Point the release at
+it, or rename it, once it is ready:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: { name: onx-pg-restore }
+spec:
+  instances: 3
+  storage: { size: 20Gi }
+  bootstrap:
+    recovery:
+      source: origin
+      recoveryTarget: { targetTime: "2026-12-04 10:30:00+00" }
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: { barmanObjectName: onx-obsidian-nexus-pg-backup, serverName: onx-obsidian-nexus-pg }
+```
+
+## Monitoring
+
+These need the Prometheus Operator CRDs:
+* `monitoring.serviceMonitor` scrapes the api with the bearer token `ONX_METRICS_TOKEN` from the
+  Secret. In lab mode, the chart generates it.
+* `monitoring.podMonitor` scrapes the PostgreSQL instances.
+* `monitoring.prometheusRule` installs `files/prometheus-rules.yml`. These are the API and security
+  alerts of the Compose monitoring stack (CI checks that they match), plus base backup age and
+  failure, WAL archiving, replica lag and lost instances.
+
+`monitoring.labels` sets the labels your Prometheus selects on. The NetworkPolicy lets
+`monitoring.prometheusNamespace` reach the metrics ports.
 
 ## Probes and proxies
 
@@ -64,7 +138,8 @@ each other, and the CloudNativePG operator namespace to the instances' status po
 
 ## Validation
 
-CI runs `helm lint`, renders the chart with the default values and with `ci/external-services.yaml`,
+CI runs `helm lint`, renders the chart with the default values, with `ci/external-services.yaml` and
+with `ci/high-availability.yaml` (autoscaling, synchronous replication, backup, monitoring),
 checks that invalid values are refused, and validates the output with kubeconform in strict mode,
-including the CloudNativePG `Cluster` schema. The chart has not been installed on a cluster from
+including the CloudNativePG, Barman Cloud and Prometheus Operator schemas. The chart has not been installed on a cluster from
 this repository's tests.

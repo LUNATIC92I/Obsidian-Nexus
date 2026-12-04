@@ -1,0 +1,128 @@
+# Alert rules installed as a PrometheusRule (monitoring.prometheusRule). The onx-api and onx-security groups
+# are kept identical to infrastructure/monitoring/prometheus/rules/onx.yml (CI compares them);
+# onx-kubernetes covers CloudNativePG and its Barman Cloud plugin. {{INSTANCES}} is replaced at render time.
+groups:
+  - name: onx-api
+    rules:
+      - alert: OnxApiDown
+        expr: up{job="onx-api"} == 0 or absent(up{job="onx-api"})
+        for: 2m
+        labels: { severity: critical, component: api }
+        annotations:
+          summary: "API replica {{ $labels.instance }} does not answer metrics scrapes"
+          description: "Check the API containers or pods and their logs. With no replica up, the console and the log ingestion are down."
+
+      - alert: OnxDependencyDown
+        expr: min by (name) (onx_dependency_up) == 0
+        for: 2m
+        labels: { severity: critical, component: api }
+        annotations:
+          summary: "The API cannot reach {{ $labels.name }}"
+          description: "database: everything stops. redis: background jobs and live updates stop. opensearch: full-text search stops, events stay in PostgreSQL (run reindex-events after). object_storage: evidence uploads fail."
+
+      - alert: OnxHighErrorRate
+        expr: |
+          sum(rate(onx_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(onx_http_requests_total[5m])) > 0.05
+          and sum(rate(onx_http_requests_total[5m])) > 0.1
+        for: 10m
+        labels: { severity: warning, component: api }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of API requests fail with a server error"
+          description: "Look for `\"status\": 5` in the API JSON logs and follow the request_id."
+
+      - alert: OnxSlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(onx_http_request_duration_seconds_bucket[5m]))) > 2
+        for: 15m
+        labels: { severity: warning, component: api }
+        annotations:
+          summary: "95th percentile API latency is {{ $value | humanizeDuration }}"
+          description: "See the capacity section of documentation/04-operations.md: add API replicas or check the database."
+
+      - alert: OnxRequestsRejected
+        expr: sum(rate(onx_requests_rejected_total[5m])) > 0
+        for: 5m
+        labels: { severity: warning, component: api }
+        annotations:
+          summary: "The API refuses requests with 503: it is at capacity"
+          description: "Admission control rejected {{ $value | humanize }} requests per second. Add API replicas."
+
+      - alert: OnxWorkerStalled
+        expr: max(onx_jobs_oldest_queued_seconds) > 600
+        for: 5m
+        labels: { severity: critical, component: worker }
+        annotations:
+          summary: "The oldest queued background job has waited {{ $value | humanizeDuration }}"
+          description: "The worker is down or stuck: reports, connector pulls, tool runs and enrichment are not processed. Check the worker containers or pods, and Redis."
+
+      - alert: OnxConnectorErrors
+        expr: max(onx_connectors{status="error"}) > 0
+        for: 15m
+        labels: { severity: warning, component: api }
+        annotations:
+          summary: "{{ $value }} connector(s) in error"
+          description: "Data from those sources is not arriving. Open Integrations in the console for the error message."
+
+      - alert: OnxApprovalsWaiting
+        expr: max(onx_approvals{status="pending"}) > 0
+        for: 4h
+        labels: { severity: info, component: api }
+        annotations:
+          summary: "{{ $value }} approval request(s) have waited more than 4 hours"
+          description: "High-impact actions wait for a human decision. Adjust `for` to your approval service level."
+
+  - name: onx-security
+    rules:
+      - alert: OnxKillSwitchEngaged
+        expr: max(onx_kill_switch_engaged) == 1
+        labels: { severity: warning, component: api }
+        annotations:
+          summary: "The emergency stop is engaged: autonomous agent actions are halted"
+          description: "Released from Settings by a user with settings:admin. The audit log says who engaged it and why."
+
+      - alert: OnxSignInFailures
+        expr: max(onx_auth_failures_15m) > 20
+        labels: { severity: warning, component: api }
+        annotations:
+          summary: "{{ $value }} refused sign-ins or second factors in 15 minutes"
+          description: "Possible password guessing. The audit log (action auth.login, outcome failure or denied) gives the accounts and addresses."
+
+  - name: onx-kubernetes
+    rules:
+      - alert: OnxPostgresBackupStale
+        expr: time() - max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp) > 26 * 3600
+        labels: { severity: critical, component: backup }
+        annotations:
+          summary: "The last PostgreSQL base backup in the object store is {{ $value | humanizeDuration }} old"
+          description: "Check the ScheduledBackup and the Backup objects (kubectl get backups) and the Barman Cloud plugin logs."
+
+      - alert: OnxPostgresBackupFailed
+        expr: max(barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp) > max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
+        labels: { severity: critical, component: backup }
+        annotations:
+          summary: "The last PostgreSQL base backup failed"
+          description: "kubectl describe the most recent Backup object for the error."
+
+      - alert: PostgresWalArchivingFailing
+        expr: increase(cnpg_pg_stat_archiver_failed_count[15m]) > 0
+        labels: { severity: critical, component: database }
+        annotations:
+          summary: "PostgreSQL instance {{ $labels.pod }} fails to archive WAL segments"
+          description: "Point-in-time recovery stops at the last archived segment, and pg_wal grows until the volume is full."
+
+      - alert: PostgresReplicaLagging
+        expr: max by (pod) (cnpg_pg_replication_lag) > 60
+        for: 5m
+        labels: { severity: warning, component: database }
+        annotations:
+          summary: "PostgreSQL replica {{ $labels.pod }} is {{ $value | humanizeDuration }} behind the primary"
+          description: "A failover now would lose the transactions not yet replayed (unless synchronous replication is on)."
+
+      - alert: PostgresInstanceDown
+        expr: count(cnpg_collector_up == 1) < {{INSTANCES}}
+        for: 5m
+        labels: { severity: warning, component: database }
+        annotations:
+          summary: "Only {{ $value }} PostgreSQL instance(s) of the cluster answer"
+          description: "The cluster survives the loss of the primary only while a replica is up. kubectl get pods -l cnpg.io/cluster."

@@ -232,8 +232,12 @@ def prometheus_metrics(request: Request):
     given = request.headers.get("authorization", "")
     if not secrets.compare_digest(given.encode(), f"Bearer {token}".encode()):
         return JSONResponse({"detail": "invalid metrics token"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
-    with SessionLocal() as db:
-        body = metrics.render(db)
+    try:
+        with SessionLocal() as db:
+            body = metrics.render(db)
+    except Exception:  # the database is down: still answer, so the outage is an alert and not a missing scrape
+        log.exception("metrics: database unavailable")
+        body = metrics.render(None) + 'onx_dependency_up{name="database"} 0\n'
     return PlainTextResponse(body, media_type="text/plain; version=0.0.4")
 
 

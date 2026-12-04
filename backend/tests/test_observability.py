@@ -78,3 +78,42 @@ def test_admission_control_queues_then_refuses(monkeypatch):
         get_settings.cache_clear()
     assert seen["peak"] == 3  # two admitted API requests plus the health check, which is never queued
     assert sorted(codes[:4]) == [200, 200, 503, 503] and codes[4] == 200
+
+
+def test_metrics_report_dependencies_security_and_backup(client, admin, monkeypatch):
+    from onx import manage
+    token = "m" * 12 + "etrics-token-0123"
+    monkeypatch.setenv("ONX_METRICS_TOKEN", token)
+    get_settings.cache_clear()
+    try:
+        client.post("/api/auth/login", json={"username": "admin", "password": "wrong-password-1"})
+        client.post("/api/settings/kill-switch", headers=admin, json={"engaged": True, "reason": "test"})
+        assert manage.main(["record-backup", "--location", "/srv/backups/onx-test", "--bytes", "1234"]) == 0
+        body = client.get("/api/metrics", headers={"Authorization": "Bearer " + token}).text
+    finally:
+        client.post("/api/settings/kill-switch", headers=admin, json={"engaged": False, "reason": "test"})
+        monkeypatch.delenv("ONX_METRICS_TOKEN")
+        get_settings.cache_clear()
+    assert 'onx_dependency_up{name="database"} 1' in body
+    assert 'onx_dependency_up{name="object_storage"} 1' in body
+    failures = next(line for line in body.splitlines() if line.startswith("onx_auth_failures_15m "))
+    assert int(failures.split()[1]) >= 1
+    assert "onx_kill_switch_engaged 1" in body
+    assert "onx_backup_last_size_bytes 1234" in body and "onx_backup_last_success_timestamp_seconds " in body
+
+
+def test_metrics_answer_when_the_database_is_down(client, monkeypatch):
+    import onx.main as main
+    token = "m" * 12 + "etrics-token-0123"
+    monkeypatch.setenv("ONX_METRICS_TOKEN", token)
+    get_settings.cache_clear()
+
+    def broken():
+        raise RuntimeError("database unavailable")
+    monkeypatch.setattr(main, "SessionLocal", broken)
+    try:
+        r = client.get("/api/metrics", headers={"Authorization": "Bearer " + token})
+    finally:
+        monkeypatch.delenv("ONX_METRICS_TOKEN")
+        get_settings.cache_clear()
+    assert r.status_code == 200 and 'onx_dependency_up{name="database"} 0' in r.text

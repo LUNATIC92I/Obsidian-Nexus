@@ -1,0 +1,124 @@
+# promtool test rules infrastructure/monitoring/prometheus/tests/onx.test.yml
+rule_files: [../rules/onx.yml]
+evaluation_interval: 30s
+
+tests:
+  - name: API replica down, worker stalled, dependency lost
+    interval: 30s
+    input_series:
+      - series: 'up{job="onx-api",instance="172.30.80.5:8000"}'
+        values: "1 1 0x10"
+      - series: 'onx_jobs_oldest_queued_seconds{instance="172.30.80.6:8000"}'
+        values: "0 0 700x20"
+      - series: 'onx_dependency_up{name="redis",instance="172.30.80.6:8000"}'
+        values: "1 0x10"
+      - series: 'onx_dependency_up{name="redis",instance="172.30.80.7:8000"}'
+        values: "1 1x10"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OnxApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, component: api, job: onx-api, instance: "172.30.80.5:8000" }
+            exp_annotations:
+              summary: "API replica 172.30.80.5:8000 does not answer metrics scrapes"
+              description: "Check the API containers or pods and their logs. With no replica up, the console and the log ingestion are down."
+      - eval_time: 3m
+        alertname: OnxWorkerStalled
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OnxWorkerStalled
+        exp_alerts:
+          - exp_labels: { severity: critical, component: worker }
+            exp_annotations:
+              summary: "The oldest queued background job has waited 11m 40s"
+              description: "The worker is down or stuck: reports, connector pulls, tool runs and enrichment are not processed. Check the worker containers or pods, and Redis."
+      # one replica that cannot reach Redis is enough
+      - eval_time: 3m
+        alertname: OnxDependencyDown
+        exp_alerts:
+          - exp_labels: { severity: critical, component: api, name: redis }
+            exp_annotations:
+              summary: "The API cannot reach redis"
+              description: "database: everything stops. redis: background jobs and live updates stop. opensearch: full-text search stops, events stay in PostgreSQL (run reindex-events after). object_storage: evidence uploads fail."
+
+  - name: Error rate needs traffic and a share above 5 percent
+    interval: 1m
+    input_series:
+      - series: 'onx_http_requests_total{method="GET",route="/api/alerts",status="200"}'
+        values: "0+600x30"
+      - series: 'onx_http_requests_total{method="GET",route="/api/alerts",status="500"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: OnxHighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: warning, component: api }
+            exp_annotations:
+              summary: "9.091% of API requests fail with a server error"
+              description: "Look for `\"status\": 5` in the API JSON logs and follow the request_id."
+
+  - name: Backups
+    interval: 1h
+    input_series:
+      # last backup recorded at t=0, the API keeps exporting it
+      - series: 'onx_backup_last_success_timestamp_seconds{instance="a"}'
+        values: "0x30"
+      - series: 'onx_pitr_base_backup_last_success_timestamp_seconds{instance="n"}'
+        values: "0 0 0 10800x30"
+      - series: 'onx_pitr_base_backup_last_status{instance="n"}'
+        values: "1 1 1 1 0"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: OnxBackupStale
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: OnxBackupStale
+        exp_alerts:
+          - exp_labels: { severity: warning, component: backup }
+            exp_annotations:
+              summary: "The last complete backup (scripts/backup.sh) is 1d 3h 0m 0s old"
+              description: "Run the backup by hand, then check the scheduled job and its log."
+      - eval_time: 27h
+        alertname: OnxPitrBaseBackupStale
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: OnxPitrBaseBackupFailed
+        exp_alerts:
+          - exp_labels: { severity: critical, component: backup }
+            exp_annotations:
+              summary: "The last PostgreSQL base backup failed"
+              description: "Check `docker compose logs pitr-backup`."
+
+  - name: WAL archiving failures
+    interval: 1m
+    input_series:
+      - series: 'pg_stat_archiver_failed_count{instance="p"}'
+        values: "0x10 3x10"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PostgresWalArchivingFailing
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PostgresWalArchivingFailing
+        exp_alerts:
+          - exp_labels: { severity: critical, component: database, instance: p }
+            exp_annotations:
+              summary: "PostgreSQL fails to archive WAL segments"
+              description: "Point-in-time recovery stops at the last archived segment, and pg_wal grows until the disk is full. Check the postgres logs (archive command)."
+
+  - name: No backup ever recorded, while the API is up
+    interval: 5m
+    input_series:
+      - series: 'up{job="onx-api",instance="a"}'
+        values: "1x400"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: OnxBackupNeverRecorded
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: OnxBackupNeverRecorded
+        exp_alerts:
+          - exp_labels: { severity: warning, component: backup }
+            exp_annotations:
+              summary: "No complete backup has been recorded"
+              description: "Schedule scripts/backup.sh (documentation/04-operations.md, Backup and restore)."

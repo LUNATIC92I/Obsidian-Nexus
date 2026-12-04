@@ -10,6 +10,11 @@ the Secret yourself and set secrets.existingSecret.
 
 PostgreSQL: CloudNativePG Cluster {{ include "onx.pgCluster" . }}. The api waits for it; check with
   kubectl -n {{ .Release.Namespace }} get cluster {{ include "onx.pgCluster" . }}
+{{- if not .Values.postgresql.cloudnativepg.backup.enabled }}
+
+WARNING: PostgreSQL has no continuous backup. Replicas do not protect against a deleted table or a
+lost cluster: set postgresql.cloudnativepg.backup (README.md, "Continuous backup").
+{{- end }}
 {{- end }}
 
 First sign-in: user "admin" with ONX_BOOTSTRAP_ADMIN_PASSWORD, or the generated password printed in

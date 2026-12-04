@@ -12,6 +12,7 @@ spec:
     metadata:
       labels: {{- include "onx.selector" (list . "frontend") | nindent 8 }}
     spec:
+      {{- include "onx.spread" (list . "frontend") | nindent 6 }}
       {{- include "onx.podSecurity" 101 | nindent 6 }}
       {{- with .Values.image.pullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}

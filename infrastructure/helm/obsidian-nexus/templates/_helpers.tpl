@@ -75,3 +75,23 @@ env:
   emptyDir: { sizeLimit: 1Gi }
 {{- end }}
 {{- end -}}
+
+{{/* spread one component over nodes and zones (best effort): include "onx.spread" (list . "api") */}}
+{{- define "onx.spread" -}}
+{{- $root := index . 0 -}}{{- $comp := index . 1 -}}
+{{- if $root.Values.highAvailability.topologySpread }}
+topologySpreadConstraints:
+{{- range $key := list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+  - maxSkew: 1
+    topologyKey: {{ $key }}
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels: {{- include "onx.selector" (list $root $comp) | nindent 8 }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* API replicas the database must be sized for */}}
+{{- define "onx.apiMaxReplicas" -}}
+{{- if .Values.api.autoscaling.enabled }}{{ .Values.api.autoscaling.maxReplicas }}{{ else }}{{ .Values.api.replicas }}{{ end -}}
+{{- end -}}

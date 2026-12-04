@@ -1,0 +1,19 @@
+# Production-like values: autoscaled API, synchronous PostgreSQL replication, continuous backup, monitoring.
+api:
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4 }
+postgresql:
+  maxConnections: 150
+  cloudnativepg:
+    instances: 3
+    podAntiAffinityType: required
+    synchronousReplicas: 1
+    backup:
+      enabled: true
+      destinationPath: s3://onx-backups/postgresql
+      endpointURL: https://s3.example.org
+      credentialsSecret: onx-backup-s3
+monitoring:
+  serviceMonitor: true
+  podMonitor: true
+  prometheusRule: true
+  labels: { release: kube-prometheus-stack }

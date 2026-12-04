@@ -10,7 +10,9 @@ image:
 host: onx.example.internal   # public host name: used for the Ingress and the allowed CORS origin
 
 api:
-  replicas: 2
+  replicas: 2                # ignored while autoscaling is enabled
+  # CPU-based scaling. The database connection check below uses maxReplicas.
+  autoscaling: { enabled: false, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70 }
   # requests processed at once per pod, one database connection each (ONX_DB_POOL_SIZE; the overflow doubles it)
   dbPoolSize: 10
   # addresses whose X-Forwarded-For is trusted. "*" is safe only while the NetworkPolicy lets nothing but the
@@ -31,6 +33,12 @@ frontend:
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 500m, memory: 256Mi }
+
+# Survive node loss and maintenance: spread replicas over nodes and zones (best effort), and keep at most
+# one replica of each component down during voluntary disruptions (node drains, cluster upgrades).
+highAvailability:
+  topologySpread: true
+  podDisruptionBudgets: true
 
 # Extra non-secret settings, added to the ConfigMap (ONX_* names, see .env.example). Single sign-on, for example:
 #   ONX_OIDC_ISSUER: https://login.example.org/realms/soc
@@ -58,7 +66,23 @@ postgresql:
   # connections the server accepts: the chart refuses to render when api and worker pools could exceed it (minus 10)
   maxConnections: 100
   cloudnativepg:
-    instances: 2
+    # one primary and two replicas: the operator promotes a replica when the primary is lost
+    instances: 3
+    # preferred: instances on separate nodes when possible; required: never two on one node
+    podAntiAffinityType: preferred
+    # 0: asynchronous replication (a failover may lose the last transactions). 1: each commit waits for one
+    # replica, no committed transaction is lost, at the cost of write latency.
+    synchronousReplicas: 0
+    # Continuous backup (WAL archiving and scheduled base backups) to an object store, with point-in-time
+    # recovery. Needs CloudNativePG 1.30+ and the Barman Cloud plugin (which needs cert-manager), both
+    # installed in the operator namespace. Use a bucket in another site or provider than the cluster.
+    backup:
+      enabled: false
+      destinationPath: ""             # s3://bucket/path
+      endpointURL: ""                 # empty for AWS S3; the URL of any other S3-compatible service
+      credentialsSecret: ""           # Secret with keys ACCESS_KEY_ID and ACCESS_SECRET_KEY
+      retentionPolicy: 30d            # recovery window
+      schedule: "0 0 2 * * *"         # base backups (six fields, with seconds), daily at 02:00
     storage: { size: 20Gi, storageClass: "" }
     operatorNamespace: cnpg-system   # allowed through the NetworkPolicy to manage the instances
     resources:
@@ -95,6 +119,15 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-body-size: "200m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+
+# Prometheus Operator integration (needs its CRDs). The API metrics need ONX_METRICS_TOKEN in the Secret
+# (generated in lab mode). Alert rules: files/prometheus-rules.yml.
+monitoring:
+  serviceMonitor: false          # API metrics
+  podMonitor: false              # PostgreSQL metrics from the CloudNativePG instances
+  prometheusRule: false          # alert rules
+  prometheusNamespace: monitoring   # allowed through the NetworkPolicy to scrape
+  labels: {}                     # extra labels your Prometheus selects on, e.g. release: kube-prometheus-stack
 
 networkPolicy:
   enabled: true
