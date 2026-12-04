@@ -13,7 +13,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import select, text
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.orm.exc import StaleDataError
 
 import onx.registry  # noqa: F401  (job handlers)
 from onx import __version__
@@ -93,7 +95,9 @@ async def security_middleware(request: Request, call_next):
     started = time.perf_counter()
     rid = request_id(request.headers.get("x-request-id"))
     ip = request.client.host if request.client else "?"
-    if request.url.path.startswith("/api/") and not limiter.hit(f"api:{ip}", get_settings().rate_limit_per_minute):
+    if "%00" in request.url.query or "\x00" in request.url.path:
+        response = JSONResponse({"detail": "NUL characters are not accepted"}, status_code=400)
+    elif request.url.path.startswith("/api/") and not limiter.hit(f"api:{ip}", get_settings().rate_limit_per_minute):
         response = JSONResponse({"detail": "rate limit exceeded"}, status_code=429, headers={"Retry-After": "60"})
     else:
         try:
@@ -154,6 +158,31 @@ def _observe(request: Request, rid: str, ip: str, status: int, started: float) -
 async def overloaded_handler(request: Request, exc: PoolTimeout):
     log.warning("database connection pool exhausted on %s %s", request.method, request.url.path)
     return JSONResponse({"detail": "service busy, retry shortly"}, status_code=503, headers={"Retry-After": "5"})
+
+
+# Client mistakes the request models did not catch must not surface as 500 (found by an authenticated ZAP scan).
+# The database refused the statement, so nothing was written; the session is closed when the request ends.
+@app.exception_handler(IntegrityError)
+async def integrity_handler(request: Request, exc: IntegrityError):
+    return JSONResponse({"detail": "the request refers to a record that does not exist, or conflicts with an existing one"},
+                        status_code=409)
+
+
+@app.exception_handler(DataError)
+async def data_handler(request: Request, exc: DataError):
+    return JSONResponse({"detail": "a value is too long or not valid for its field"}, status_code=422)
+
+
+@app.exception_handler(StaleDataError)
+async def stale_handler(request: Request, exc: StaleDataError):
+    return JSONResponse({"detail": "the record was changed or deleted by another request; reload it"}, status_code=409)
+
+
+@app.exception_handler(ValueError)
+async def value_handler(request: Request, exc: ValueError):
+    if "NUL (0x00)" in str(exc):  # PostgreSQL text cannot hold NUL characters
+        return JSONResponse({"detail": "NUL characters are not accepted"}, status_code=422)
+    raise exc
 
 
 @app.exception_handler(RequestValidationError)

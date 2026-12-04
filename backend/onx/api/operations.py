@@ -26,15 +26,15 @@ router = APIRouter(tags=["operations"])
 class AssetIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     asset_type: str = Field("host", pattern="^(host|user|domain|application|cloud_resource|network)$")
-    hostname: str | None = None
-    ip: str | None = None
-    os: str = ""
-    owner: str = ""
+    hostname: str | None = Field(None, max_length=255)
+    ip: str | None = Field(None, max_length=64)
+    os: str = Field("", max_length=128)
+    owner: str = Field("", max_length=128)
     criticality: int = Field(3, ge=1, le=5)
     internet_exposed: bool = False
-    environment: str = "production"
-    tags: list[str] = []
-    cloud_provider: str | None = None
+    environment: str = Field("production", max_length=32)
+    tags: list[str] = Field([], max_length=50)
+    cloud_provider: str | None = Field(None, max_length=32)
 
 
 @router.get("/assets")

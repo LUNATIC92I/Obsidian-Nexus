@@ -63,10 +63,16 @@ Last update: 2026-12-03. Version 1.0.0.
   backend network is internal.
 * `docker-compose.sandbox.yml` for tool execution; Kubernetes Kustomize base; Helm chart with optional
   PostgreSQL (CloudNativePG `Cluster`) and Redis, render-time value checks and NetworkPolicies.
-* Docs: README, research matrix, architecture, installation guide.
-* CI (`.github/workflows/ci.yml`): ruff, backend tests on SQLite then on PostgreSQL and Redis,
-  frontend build, Vitest component tests, Playwright end-to-end tests, image builds, Compose,
-  Kustomize and Helm validation.
+* Production operation: `ONX_ENV=production` refuses lab settings at start (`python -m onx.manage
+  check-config` lists them); JSON request logs with request ids shared with the edge proxy;
+  `/api/ready`; Prometheus metrics behind a token; admission control; maintenance under an advisory
+  lock across replicas; dependencies locked with hashes; backup and restore scripts with a tested
+  restore; k6 load test. See `documentation/04-operations.md`.
+* Docs: README, research matrix, architecture, installation guide, operations guide.
+* CI (`.github/workflows/ci.yml`): ruff, backend tests on SQLite then on PostgreSQL and Redis
+  (installed from the hashed lock), pip-audit, npm audit, frontend build, Vitest component tests,
+  Playwright end-to-end tests, image builds with a Trivy gate and a check of the console's MIME
+  types, Compose, Kustomize and Helm validation.
 
 ## In progress / partial
 
@@ -125,6 +131,48 @@ Last update: 2026-12-03. Version 1.0.0.
   PostgreSQL task of its own.
 * The threat map shows only events with coordinates unless a GeoLite2 database is configured.
 
+### Production readiness work
+
+* **API stall under load.** At 50 requests per second every request timed out. Async endpoints
+  (event ingestion, uploads) made blocking database calls on the event loop, while the pooled
+  connections were held by requests waiting for that loop. Fixed, and a test refuses an async
+  endpoint with a database session.
+* **Collapse past capacity.** Threads waiting for a connection starved the requests that held one,
+  and throughput fell to a few requests per second, health checks included. Admission control now
+  queues requests without a thread and answers 503 after a bounded wait.
+* **Duplicate maintenance.** Every API replica ran the maintenance cycle (the Helm default is two
+  replicas) and could start one workflow twice for an alert. It now takes a PostgreSQL advisory
+  lock.
+* **`X-Forwarded-For` trusted from any address.** It was used for audit and rate limits. It is now
+  trusted only from the proxy network, and the edge overwrites it.
+* **Map broken in production containers.** The console image served `.mjs` files as
+  `application/octet-stream`, so browsers refused the threat map's worker. The tests used Vite's
+  server and missed it. Fixed, with a CI check on the real image. Russia's polygon also drew a line
+  across the map.
+* **SSRF through intel feeds.** A user with `intel:write` could make the server fetch internal
+  addresses (database, Redis, OpenSearch, cloud metadata) as a feed. Fixed; feeds are also read in
+  chunks up to the size limit.
+* **CSV formula injection.** CSV exports carried cells that spreadsheets run as formulas
+  (`=`, `+`, `-`, `@`) straight from log fields. Fixed.
+* **Silent upload truncation.** Uploaded tool output over 30 MiB was cut without notice, which
+  loses findings. It is now refused.
+* **Errors found by the authenticated ZAP scan.** The scan produced 1,255 server errors (500).
+  Causes: references to records that do not exist, values longer than their column, NUL
+  characters in parameters. These now answer 409, 422 or 400. The first scan had run without
+  authentication, because it called the logout endpoint with its own token; the authenticated
+  runs exclude the session endpoints.
+* **OpenSearch mirror.** Bulk responses with item errors were treated as success, and the
+  retention purge left expired events in the mirror. Both fixed. `python -m onx.manage
+  reindex-events` rebuilds the mirror.
+* **Backup gap.** The first backup script copied no evidence: `mc mirror` could not write and
+  still reported success. The script now runs it with the right user and compares object counts.
+* **Vulnerable images.**
+  * The API image's Docker CLI (Go 1.22 standard library, 26 findings) is replaced by Docker 29.
+  * OpenSearch 2.17.1 (485 findings) is replaced by 2.19.8.
+  * The unprivileged nginx variant lagged on nginx security releases; the console image is now
+    based on the official image, run unprivileged.
+  * Third-party Alpine images are rebuilt with security updates.
+
 ### Console review (from screenshots)
 
 * Status chips stretched or wrapped in narrow columns; they now keep their size on one line.
@@ -144,8 +192,15 @@ Last update: 2026-12-03. Version 1.0.0.
 | Test | Result |
 |---|---|
 | Lint (`ruff check`, rules E, F, W, I, B, UP, S, SIM, RUF, PIE, PERF) | Clean |
-| Backend suite, SQLite | 78 passed, 1 skipped (needs Redis) |
-| Backend suite on PostgreSQL 16 and Redis, with PostgreSQL migration tests | 80 passed |
+| Backend suite, SQLite | 117 passed, 1 skipped (needs Redis) |
+| Backend suite on PostgreSQL 16 and Redis | 118 passed |
+| Route authorization | 152 routes: only the 6 sign-in routes are anonymous, every other route names a permission; no async route takes a database session |
+| Dependency audit | `pip-audit` on the hashed lock (49 packages) and `npm audit --omit=dev`: no known vulnerability |
+| Image scan (Trivy, high and critical with a fix) | API and console images: none. Rebuilt PostgreSQL, Redis and nginx images: none in the OS packages; PostgreSQL's `gosu` binary has Go standard library findings until upstream rebuilds it |
+| Load test (k6, Compose stack in production mode, one 4-vCPU host) | 50 reads/s + 1,000 events/s for 2 min: 0 errors, p95 96 ms (reads) and 136 ms (200-event batches). Past capacity (up to 8x): 0 errors, latency bounded by admission control. One API process: about 76 req/s; two replicas: about 112 req/s |
+| Backup and restore | 472,600 events and evidence in object storage. All volumes were deleted, then the backup was restored into a fresh stack in 46 s. Row counts were identical, the evidence SHA-256 matched, a connector secret still decrypted and full-text search worked after reindexing |
+| Production start-up checks | Placeholder keys, a non-Fernet key, SQLite and demo data were all reported at once and the API refused to start |
+| Content Security Policy | `connect-src 'self'`: eight pages, including the threat map, ran behind the production proxy with no console errors |
 | Same suite with `harden.sql` (append-only triggers) | Passed; the database itself refuses audit tampering |
 | Migrations | Models and migrations in sync on SQLite and PostgreSQL; downgrade and upgrade; a Compose database created before migrations was stamped at 0001 with its data kept |
 | Live events | A publisher in another process reaches WebSocket subscribers through Redis; a viewer receives only the topics its role allows |
@@ -174,12 +229,12 @@ were run directly with the proxy added.
 ## Dependencies
 
 * Runtime: Python 3.11+ (image uses 3.12) and Node.js 20+ (image uses 22).
-* Data: PostgreSQL 16, Redis 7, OpenSearch 2.17, S3 with object lock (MinIO).
-* Edge: Nginx 1.27.
+* Data: PostgreSQL 16, Redis 7, OpenSearch 2.19, S3 with object lock (MinIO).
+* Edge: Nginx 1.30.
 * Python: FastAPI, Pydantic 2, SQLAlchemy 2, Alembic, psycopg2, PyJWT, cryptography, Dramatiq, redis, httpx,
   reportlab, python-docx, PyYAML. Optional: boto3 (S3), geoip2, yara-python.
-* Frontend: React 18, TypeScript, Vite, Tailwind, Framer Motion, Recharts, React Flow, MapLibre,
-  Lucide. Tests: Vitest 5 with Testing Library and jsdom, Playwright 1.63.
+* Frontend: React 18, React Router 7, TypeScript, Vite, Tailwind, Framer Motion, Recharts, React
+  Flow, MapLibre, Lucide. Tests: Vitest 5 with Testing Library and jsdom, Playwright 1.63.
 * Tool images (pulled on demand): instrumentisto/nmap, projectdiscovery/nuclei,
   projectdiscovery/httpx, projectdiscovery/subfinder, caffix/amass, shamelesscookie/sslscan,
   ghcr.io/zaproxy/zaproxy.

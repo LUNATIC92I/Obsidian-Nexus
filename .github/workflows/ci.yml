@@ -110,9 +110,9 @@ jobs:
           curl -fsI "http://localhost:18080/assets/$worker" | grep -i "^content-type: text/javascript"
           docker rm -f fe
       - name: No fixable high or critical vulnerability in the images
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with: { image-ref: "onx-api:ci", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1", scanners: vuln }
-      - uses: aquasecurity/trivy-action@0.28.0
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with: { image-ref: "onx-frontend:ci", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1", scanners: vuln }
       - name: Compose files are valid
         run: |
