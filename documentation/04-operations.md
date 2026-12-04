@@ -153,7 +153,8 @@ All checks ran on the platform itself and on its own lab instance, never on thir
 | `npm audit --omit=dev` | no known vulnerability (React Router 7) |
 | Trivy, API and console images | no fixable high or critical vulnerability |
 | Trivy, third-party images | PostgreSQL, Redis and nginx are rebuilt with Alpine security updates (`docker compose build --pull`). The PostgreSQL image's `gosu` binary, used only at container start, carries Go standard library findings until the upstream image is rebuilt |
-| OWASP ZAP API scan (OpenAPI, authenticated, active) on a local production-mode instance | see PROJECT_STATUS.md for the run's result |
+| OWASP ZAP API scan (OpenAPI, authenticated as administrator, active) on a local production-mode instance | First authenticated run: 1,255 server errors from unvalidated input, fixed. Final run: no failure, no server error in about 33,000 requests reaching 68 routes successfully. One warning: the audit log shows client IP addresses, by design |
+| OWASP ZAP baseline (passive) of the console through the edge proxy | no failure. Warnings accepted: `style-src 'unsafe-inline'` (inline styles set by React, Framer Motion and Recharts), `no-store` caching, a status label read as a comment |
 
 **Code review fixes.**
 * Threat intel feed URLs could reach internal services (SSRF): fixed.
@@ -162,7 +163,8 @@ All checks ran on the platform itself and on its own lab instance, never on thir
 * Async endpoints made blocking database calls on the event loop, which stalled the API under
   load: fixed.
 
-CI runs `pip-audit`, `npm audit` and Trivy on every push.
+CI runs `pip-audit`, `npm audit` and Trivy on every push. The ZAP scans are not in CI: they need a
+running stack and about 40 minutes, so run them before each release.
 
 ## Upgrades
 

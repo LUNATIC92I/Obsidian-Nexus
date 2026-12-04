@@ -200,6 +200,8 @@ Last update: 2026-12-03. Version 1.0.0.
 | Load test (k6, Compose stack in production mode, one 4-vCPU host) | 50 reads/s + 1,000 events/s for 2 min: 0 errors, p95 96 ms (reads) and 136 ms (200-event batches). Past capacity (up to 8x): 0 errors, latency bounded by admission control. One API process: about 76 req/s; two replicas: about 112 req/s |
 | Backup and restore | 472,600 events and evidence in object storage. All volumes were deleted, then the backup was restored into a fresh stack in 46 s. Row counts were identical, the evidence SHA-256 matched, a connector secret still decrypted and full-text search worked after reindexing |
 | Production start-up checks | Placeholder keys, a non-Fernet key, SQLite and demo data were all reported at once and the API refused to start |
+| OWASP ZAP, own lab instance in production mode | API scan (OpenAPI, authenticated, active), final run: 0 failures, 0 server errors in about 33,000 requests, 68 routes reached; 1 warning by design (client IPs in the audit log). Console baseline through the edge proxy: 0 failures, 4 accepted warnings |
+| GitHub Actions (run 47311151737, commit 8a03e29) | All 4 jobs passed, including the new pip-audit, npm audit, Trivy and MIME type checks |
 | Content Security Policy | `connect-src 'self'`: eight pages, including the threat map, ran behind the production proxy with no console errors |
 | Same suite with `harden.sql` (append-only triggers) | Passed; the database itself refuses audit tampering |
 | Migrations | Models and migrations in sync on SQLite and PostgreSQL; downgrade and upgrade; a Compose database created before migrations was stamped at 0001 with its data kept |
