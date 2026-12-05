@@ -15,7 +15,7 @@ def request_approval(db: Session, kind: str, reference: str, summary: str, impac
     db.add(ap)
     db.commit()
     audit.record(db, requested_by, "approval.requested", f"approval:{ap.id}", details={"kind": kind, "reference": reference, "impact": impact})
-    hub.publish("approvals", {"id": ap.id, "kind": kind, "summary": summary, "impact": impact, "status": "pending"})
+    hub.publish("approvals", {"id": ap.id, "kind": kind, "summary": summary, "impact": impact, "status": "pending"}, tenant=ap.tenant_id)
     return ap
 
 
@@ -31,5 +31,5 @@ def decide(db: Session, approval: Approval, approve: bool, actor: str, note: str
     approval.decision_note = note
     db.commit()
     audit.record(db, actor, f"approval.{approval.status}", f"approval:{approval.id}", details={"note": note, "reference": approval.reference})
-    hub.publish("approvals", {"id": approval.id, "status": approval.status})
+    hub.publish("approvals", {"id": approval.id, "status": approval.status}, tenant=approval.tenant_id)
     return approval

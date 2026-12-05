@@ -22,8 +22,8 @@ export default function Users() {
         <Panel bodyClass="p-0">
           {!users.data?.length ? <Empty /> : (
             <table className="tbl"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Extra permissions</th><th>MFA</th><th>Status</th><th>Last login</th><th /></tr></thead><tbody>{users.data.map((u) => (
-              <tr key={u.id}><td>{u.username} {u.auth_source === 'oidc' && <Badge tone="cyan" title="Signs in through the identity provider, which sets the role">SSO</Badge>}<div className="text-[11px] text-graphite-400">{u.full_name}</div></td><td className="text-[12px]">{u.email}</td><td><Badge tone="blue">{u.role}</Badge></td>
-                <td className="mono text-[10.5px]">{u.extra_permissions.join(', ')}</td><td>{u.auth_source === 'oidc' ? <Badge title="Enforced by the identity provider">at IdP</Badge> : u.mfa_enabled ? <Badge tone="green">on</Badge> : <Badge tone="orange">off</Badge>}</td>
+              <tr key={u.id}><td>{u.username} {u.auth_source !== 'local' && <Badge tone="cyan" title="Signs in through the identity provider, which sets the role">SSO</Badge>}<div className="text-[11px] text-graphite-400">{u.full_name}</div></td><td className="text-[12px]">{u.email}</td><td><Badge tone="blue">{u.role}</Badge></td>
+                <td className="mono text-[10.5px]">{u.extra_permissions.join(', ')}</td><td>{u.auth_source !== 'local' ? <Badge title="Enforced by the identity provider">at IdP</Badge> : u.mfa_enabled ? <Badge tone="green">on</Badge> : <Badge tone="orange">off</Badge>}</td>
                 <td>{u.is_active ? (u.locked_until && new Date(u.locked_until + 'Z') > new Date() ? <Badge tone="red">locked</Badge> : <Status s="active" />) : <Badge>disabled</Badge>}{u.must_change_password && <Badge tone="orange">must change password</Badge>}</td>
                 <td className="text-[11.5px] text-graphite-400">{ago(u.last_login) || 'never'}</td>
                 <td>{can('users:admin') && u.id !== me?.id && <button className="btn-ghost" onClick={() => setEdit(u)}>Edit</button>}</td></tr>
@@ -62,7 +62,7 @@ function UserForm({ user, roles, onClose, onDone }: { user: any; roles: string[]
   const a = useAction(() => isNew
     ? api.post('/users', { username: f.username, email: f.email, full_name: f.full_name, role: f.role, password: f.password, extra_permissions: splitList(f.extra) })
     : api.patch(`/users/${user.id}`, { full_name: f.full_name, role: f.role, is_active: f.is_active, extra_permissions: splitList(f.extra), ...(f.reset_password ? { reset_password: f.reset_password } : {}) }))
-  const sso = user?.auth_source === 'oidc'
+  const sso = user?.auth_source !== undefined && user?.auth_source !== 'local'
   const set = (n: string) => (e: any) => setF({ ...f, [n]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   return (
     <Modal open={!!user} onClose={onClose} title={isNew ? 'New user' : `Edit ${user?.username}`}>

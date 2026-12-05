@@ -160,16 +160,20 @@ metrics = Metrics()
 def _security_and_backup(db) -> list[str]:
     from datetime import UTC, datetime, timedelta
 
-    from onx.core.control import get_setting, kill_switch_engaged
-    from onx.models import AuditLog
+    from onx.core.control import KILL_SWITCH_KEY, get_setting, kill_switch_engaged
+    from onx.models import AuditLog, SystemSetting
     since = datetime.now(UTC) - timedelta(minutes=15)
     failed = db.execute(select(func.count()).select_from(AuditLog).where(
         AuditLog.ts >= since, AuditLog.action.like("auth.%"), AuditLog.outcome.in_(["failure", "denied"]))).scalar() or 0
     backup = get_setting(db, BACKUP_KEY, {})
+    switches = db.execute(select(SystemSetting.value).where(SystemSetting.key == KILL_SWITCH_KEY)).scalars()
+    tenants_stopped = sum(1 for v in switches if (v or {}).get("engaged"))
     out = ["# HELP onx_auth_failures_15m Refused sign-ins and second factors in the last 15 minutes (audit log).",
            "# TYPE onx_auth_failures_15m gauge", f"onx_auth_failures_15m {failed}",
-           "# HELP onx_kill_switch_engaged 1 while the agent kill switch stops autonomous actions.",
-           "# TYPE onx_kill_switch_engaged gauge", f"onx_kill_switch_engaged {int(kill_switch_engaged(db))}"]
+           "# HELP onx_kill_switch_engaged 1 while the platform kill switch stops autonomous actions in every organisation.",
+           "# TYPE onx_kill_switch_engaged gauge", f"onx_kill_switch_engaged {int(kill_switch_engaged(db))}",
+           "# HELP onx_kill_switch_tenants Organisations whose own kill switch is engaged (the platform's included).",
+           "# TYPE onx_kill_switch_tenants gauge", f"onx_kill_switch_tenants {tenants_stopped}"]
     if backup.get("ts"):
         out += ["# HELP onx_backup_last_success_timestamp_seconds End of the last complete backup (scripts/backup.sh).",
                 "# TYPE onx_backup_last_success_timestamp_seconds gauge",

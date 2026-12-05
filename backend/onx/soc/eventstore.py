@@ -51,20 +51,31 @@ def drop_index() -> None:
         r.raise_for_status()
 
 
-def delete_before(cutoff_iso: str) -> None:
-    """Retention: removes mirrored events older than the cutoff, as the SQL purge does."""
+def _tenant_filter(tenant: int) -> dict:
+    """Documents of one tenant. Events mirrored before tenants existed carry no tenant_id: they are the platform's."""
+    term = {"term": {"tenant_id": tenant}}
+    if tenant != 1:
+        return term
+    return {"bool": {"should": [term, {"bool": {"must_not": {"exists": {"field": "tenant_id"}}}}], "minimum_should_match": 1}}
+
+
+def delete_before(cutoff_iso: str, tenant: int) -> None:
+    """Retention: removes the tenant's mirrored events older than the cutoff, as the SQL purge does."""
     if not enabled():
         return
+    query = {"bool": {"filter": [{"range": {"ts": {"lt": cutoff_iso}}}, _tenant_filter(tenant)]}}
     try:
         httpx.post(f"{get_settings().opensearch_url}/{INDEX}/_delete_by_query?conflicts=proceed&wait_for_completion=false",
-                   json={"query": {"range": {"ts": {"lt": cutoff_iso}}}}, timeout=30).raise_for_status()
+                   json={"query": query}, timeout=30).raise_for_status()
     except httpx.HTTPError as exc:
         if getattr(getattr(exc, "response", None), "status_code", None) != 404:  # no index yet
             log.warning("OpenSearch retention purge failed: %s", exc)
 
 
-def search(query: str, size: int = 200) -> list[int]:
-    body = {"size": size, "query": {"simple_query_string": {"query": query}}, "_source": False}
+def search(query: str, tenant: int, size: int = 200) -> list[int]:
+    """Ids of the tenant's events matching a full-text query (the SQL query applies the tenant filter again)."""
+    body = {"size": size, "_source": False,
+            "query": {"bool": {"must": {"simple_query_string": {"query": query}}, "filter": _tenant_filter(tenant)}}}
     r = httpx.post(f"{get_settings().opensearch_url}/{INDEX}/_search", json=body, timeout=10)
     r.raise_for_status()
     return [int(h["_id"]) for h in r.json()["hits"]["hits"]]

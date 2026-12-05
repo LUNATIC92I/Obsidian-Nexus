@@ -37,7 +37,7 @@ def agent_run(key: str, body: AgentRunIn, p: Principal = Depends(require("agents
     if key not in AGENTS or body.action not in AGENTS[key].actions:
         raise HTTPException(404, "unknown agent or action")
     if body.background:
-        job = enqueue("agent.run", {"agent": key, "action": body.action, "params": body.params, "user": p.name}, p.name)
+        job = enqueue("agent.run", {"agent": key, "action": body.action, "params": body.params, "user": p.name}, p.name, tenant_id=p.tenant_id)
         return {"job_id": job, "status": "queued"}
     try:
         run = run_agent(db, key, body.action, body.params, p.name, p.permissions)
@@ -121,7 +121,7 @@ def mission_action(mid: int, body: MissionAction, p: Principal = Depends(require
         if m.status == "paused":
             m.status = "running"
             db.commit()
-        enqueue("mission.step", {"mission_id": mid}, p.name, priority=4)
+        enqueue("mission.step", {"mission_id": mid}, p.name, priority=4, tenant_id=p.tenant_id)
     elif body.action == "pause":
         m.status = "paused"
     elif body.action == "cancel":
@@ -135,7 +135,7 @@ def mission_action(mid: int, body: MissionAction, p: Principal = Depends(require
                 t.status, t.attempts, t.error = "pending", 0, ""
         m.status = "running"
         db.commit()
-        enqueue("mission.step", {"mission_id": mid}, p.name, priority=4)
+        enqueue("mission.step", {"mission_id": mid}, p.name, priority=4, tenant_id=p.tenant_id)
     db.commit()
     audit.record(db, p.name, f"mission.{body.action}", f"mission:{mid}", ip=p.ip)
     return to_dict(m)
@@ -387,7 +387,7 @@ def sync_conn(key: str, p: Principal = Depends(require("integrations:execute")),
     from onx.integrations.adapters import ADAPTERS
     if key not in ADAPTERS:
         raise HTTPException(404, "unknown connector")
-    return {"job_id": enqueue("connector.sync", {"key": key}, p.name)}
+    return {"job_id": enqueue("connector.sync", {"key": key}, p.name, tenant_id=p.tenant_id)}
 
 
 class QueryIn(BaseModel):

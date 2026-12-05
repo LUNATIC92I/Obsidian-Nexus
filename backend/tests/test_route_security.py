@@ -1,7 +1,7 @@
 """Every API route is protected: anonymous access only to the sign-in endpoints, a named permission everywhere else."""
 from fastapi.routing import APIRoute
 
-from onx.api import admin, auth, detection, intel, operations, platform, soc
+from onx.api import admin, auth, detection, intel, operations, platform, soc, tenants
 
 PUBLIC = {("POST", "/auth/login"), ("POST", "/auth/mfa/verify"), ("POST", "/auth/refresh"),
           ("GET", "/auth/oidc/config"), ("GET", "/auth/oidc/login"), ("GET", "/auth/oidc/callback")}
@@ -23,17 +23,17 @@ def _routes(*modules):
 
 def test_only_sign_in_routes_are_public():
     public = set()
-    for _, r, names in _routes(auth, admin, intel, soc, detection, operations, platform):
+    for _, r, names in _routes(auth, admin, intel, soc, detection, operations, platform, tenants):
         if not any(n.startswith(("current", "require.")) for n in names):
             public |= {(m, r.path) for m in r.methods}
     assert public == PUBLIC
 
 
 def test_business_routes_name_a_permission():
-    missing = [(sorted(r.methods), r.path) for _, r, names in _routes(admin, intel, soc, detection, operations, platform)
+    missing = [(sorted(r.methods), r.path) for _, r, names in _routes(admin, intel, soc, detection, operations, platform, tenants)
                if not any(n.startswith("require.") for n in names)]
     assert missing == []
-    assert sum(1 for _ in _routes(auth, admin, intel, soc, detection, operations, platform)) > 140
+    assert sum(1 for _ in _routes(auth, admin, intel, soc, detection, operations, platform, tenants)) > 140
 
 
 def test_async_endpoints_take_no_database_session():
@@ -41,7 +41,7 @@ def test_async_endpoints_take_no_database_session():
     connection held by requests that need the loop to finish: under load the API stalls (seen in the load test)."""
     import inspect
     offenders = []
-    for mod, r, _names in _routes(auth, admin, intel, soc, detection, operations, platform):
+    for mod, r, _names in _routes(auth, admin, intel, soc, detection, operations, platform, tenants):
         direct = [getattr(d.call, "__name__", "") for d in r.dependant.dependencies]
         if inspect.iscoroutinefunction(r.endpoint) and "get_db" in direct:
             offenders.append(f"{mod.__name__}:{r.path}")

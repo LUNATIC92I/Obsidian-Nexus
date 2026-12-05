@@ -63,7 +63,7 @@ def request_execution(db: Session, actor: Actor, tool_key: str, params: dict, en
         db.commit()
         audit.record(db, actor.name, "tool.blocked", f"tool_execution:{exe.id}", "denied",
                      {"tool": tool_key, "target": target, "reason": reason}, actor_type=actor.actor_type)
-        hub.publish("tools", {"id": exe.id, "status": "blocked", "reason": reason})
+        hub.publish("tools", {"id": exe.id, "status": "blocked", "reason": reason}, tenant=exe.tenant_id)
         raise GatewayRefused(reason, exe.id)
 
     if actor.actor_type != "user" and kill_switch_engaged(db):
@@ -90,7 +90,7 @@ def request_execution(db: Session, actor: Actor, tool_key: str, params: dict, en
     audit.record(db, actor.name, "tool.queued", f"tool_execution:{exe.id}", details={"tool": tool_key, "argv": exe.argv,
                  "engagement_id": engagement_id}, actor_type=actor.actor_type)
     from onx.core.jobs import enqueue
-    enqueue("tool.execute", {"execution_id": exe.id}, actor.name, priority=3)
+    enqueue("tool.execute", {"execution_id": exe.id}, actor.name, priority=3, tenant_id=exe.tenant_id)
     return exe
 
 
@@ -115,7 +115,7 @@ def on_approval(db: Session, execution_id: int, approved: bool) -> None:
     exe.status = "queued"
     db.commit()
     from onx.core.jobs import enqueue
-    enqueue("tool.execute", {"execution_id": exe.id}, "approval", priority=3)
+    enqueue("tool.execute", {"execution_id": exe.id}, "approval", priority=3, tenant_id=exe.tenant_id)
 
 
 def execute(db: Session, execution_id: int) -> ToolExecution:
@@ -138,7 +138,7 @@ def execute(db: Session, execution_id: int) -> ToolExecution:
         return exe
     exe.status, exe.started_at = "running", utcnow()
     db.commit()
-    hub.publish("tools", {"id": exe.id, "status": "running", "tool": exe.tool})
+    hub.publish("tools", {"id": exe.id, "status": "running", "tool": exe.tool}, tenant=exe.tenant_id)
     audit.record(db, exe.requested_by, "tool.started", f"tool_execution:{exe.id}", details={"argv": exe.argv}, actor_type=exe.actor_type)
     try:
         res = sandbox.run(tool, exe.argv)
@@ -160,5 +160,5 @@ def execute(db: Session, execution_id: int) -> ToolExecution:
         upsert_findings(db, exe.parsed["findings"], exe.tool, exe.requested_by, exe.engagement_id)
     audit.record(db, exe.requested_by, "tool.finished", f"tool_execution:{exe.id}", "success" if exe.status == "succeeded" else "failure",
                  {"exit_code": exe.exit_code, "status": exe.status}, actor_type=exe.actor_type)
-    hub.publish("tools", {"id": exe.id, "status": exe.status, "tool": exe.tool})
+    hub.publish("tools", {"id": exe.id, "status": exe.status, "tool": exe.tool}, tenant=exe.tenant_id)
     return exe

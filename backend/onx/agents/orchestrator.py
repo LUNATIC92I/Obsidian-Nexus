@@ -134,7 +134,7 @@ def step_mission(db: Session, mission_id: int) -> Mission:
         m.finished_at = utcnow()
         m.summary = cross_analysis(db, m)
     db.commit()
-    hub.publish("missions", {"id": m.id, "status": m.status})
+    hub.publish("missions", {"id": m.id, "status": m.status}, tenant=m.tenant_id)
     return m
 
 

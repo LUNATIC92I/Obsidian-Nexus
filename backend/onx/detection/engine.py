@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from onx.core.events import hub
+from onx.core.tenancy import tenant_of
 from onx.detection.sigma import SigmaError, evaluate, parse_rule, to_kql
 from onx.models import Alert, DetectionRule, SecurityEvent, utcnow
 
@@ -104,5 +105,5 @@ def run_production_rules(db: Session, event_ids: list[int]) -> dict:
             total += _raise_alerts(db, r, matches, {e.id: e for e in pool})
     db.commit()
     if total:
-        hub.publish("alerts", {"created": total, "source": "detection_rule"})
+        hub.publish("alerts", {"created": total, "source": "detection_rule"}, tenant=tenant_of(db))
     return {"rules": len(rules), "alerts": total}

@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from onx.core import audit
 from onx.core.rbac import has_permission, permissions_for
 from onx.core.security import decode_token
+from onx.core.tenancy import bind
 from onx.db import get_db
-from onx.models import User, UserSession, utcnow
+from onx.models import Tenant, User, UserSession, utcnow
 
 bearer = HTTPBearer(auto_error=False)
 PASSWORD_CHANGE_REQUIRED = "password change required"  # noqa: S105 - message, not a secret
@@ -27,6 +28,10 @@ class Principal:
     @property
     def name(self) -> str:
         return self.user.username
+
+    @property
+    def tenant_id(self) -> int:
+        return self.user.tenant_id
 
 
 def client_ip(request: Request) -> str:
@@ -48,6 +53,9 @@ def resolve_token(db: Session, token: str) -> tuple[User, str]:
     user = db.get(User, int(payload["sub"]))
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "account disabled")
+    tenant = db.get(Tenant, user.tenant_id)
+    if tenant is None or not tenant.is_active:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "organisation disabled")
     if user.mfa_enabled and not payload.get("mfa"):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "MFA required")
     return user, sess.id
@@ -57,6 +65,7 @@ def current(request: Request, creds: HTTPAuthorizationCredentials | None = Depen
     if creds is None or creds.scheme.lower() != "bearer":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "authentication required", headers={"WWW-Authenticate": "Bearer"})
     user, sid = resolve_token(db, creds.credentials)
+    bind(db, user.tenant_id)  # from here on, this request's session only sees and writes its own tenant's rows
     return Principal(user, sid, permissions_for(user.role, user.extra_permissions), client_ip(request))
 
 

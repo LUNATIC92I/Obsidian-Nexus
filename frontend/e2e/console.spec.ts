@@ -11,7 +11,7 @@ const PAGES: [string, string][] = [
   ['/vulns', 'Vulnerability Management'], ['/pentest', 'Pentest Workspace'], ['/forensics', 'Digital Forensics'],
   ['/malware', 'Malware Analysis'], ['/agents', 'AI Agent Center'], ['/autonomous', 'Autonomous Operations'],
   ['/automation', 'Automation Workflows'], ['/tools', 'Tool Registry'], ['/reports', 'Reports Center'],
-  ['/integrations', 'Integrations Hub'], ['/users', 'User Management'], ['/audit', 'Audit Logs'], ['/settings', 'System Settings'],
+  ['/integrations', 'Integrations Hub'], ['/users', 'User Management'], ['/organisations', 'Organisations'], ['/audit', 'Audit Logs'], ['/settings', 'System Settings'],
 ]
 
 function collectErrors(page: Page): string[] {
@@ -52,7 +52,7 @@ test('first sign-in forces a password change before anything else', async ({ pag
   expect(errors.filter((e) => !e.includes('status of 422'))).toEqual([])
 })
 
-test('all 23 pages render from live API data without errors', async ({ page }) => {
+test('all 24 pages render from live API data without errors', async ({ page }) => {
   const errors = collectErrors(page)
   await signIn(page, NEW_PASSWORD)
   await expect(page.locator('h1').first()).toHaveText('Overview')

@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from onx.core.events import hub
+from onx.core.tenancy import tenant_of
 from onx.models import AgentRun, Alert, Asset, Connector, Incident, Indicator, SecurityEvent, Vulnerability, utcnow
 from onx.soc import eventstore
 
@@ -28,12 +29,12 @@ def ingest(db: Session, events: list[dict], is_demo: bool = False, run_detection
         rows.append(SecurityEvent(**data, is_demo=is_demo))
     db.add_all(rows)
     db.commit()
-    eventstore.index_events([{c: getattr(r, c) for c in ["id", *EVENT_COLUMNS]} for r in rows])
+    eventstore.index_events([{c: getattr(r, c) for c in ["id", "tenant_id", *EVENT_COLUMNS]} for r in rows])
     result = {"ingested": len(rows)}
     if run_detection and rows:
         from onx.detection.engine import run_production_rules
         result["detection"] = run_production_rules(db, [r.id for r in rows])
-    hub.publish("events", {"ingested": len(rows)})
+    hub.publish("events", {"ingested": len(rows)}, tenant=tenant_of(db))
     return result
 
 
@@ -42,7 +43,7 @@ def query_events(db: Session, q: str | None = None, host: str | None = None, use
                  until: datetime | None = None, limit: int = 200, offset: int = 0):
     stmt = select(SecurityEvent)
     if q and eventstore.enabled():
-        stmt = stmt.where(SecurityEvent.id.in_(eventstore.search(q, size=limit)))
+        stmt = stmt.where(SecurityEvent.id.in_(eventstore.search(q, tenant_of(db), size=limit)))
     elif q:
         like = f"%{q}%"
         stmt = stmt.where(or_(SecurityEvent.command_line.ilike(like), SecurityEvent.domain.ilike(like), SecurityEvent.url.ilike(like),
@@ -235,6 +236,6 @@ def purge_events(db: Session, force: bool = False) -> int:
     cutoff = (now - timedelta(days=max(days, 1))).replace(tzinfo=None)
     n = db.execute(sa_delete(SecurityEvent).where(SecurityEvent.ts < cutoff)).rowcount or 0
     db.commit()
-    eventstore.delete_before(cutoff.isoformat())
+    eventstore.delete_before(cutoff.isoformat(), tenant_of(db))
     put_setting(db, "retention.last_run", {"ts": now.isoformat(), "purged": n, "days": days}, "system")
     return n

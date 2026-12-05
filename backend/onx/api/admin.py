@@ -61,8 +61,10 @@ def create_user(body: UserIn, p: Principal = Depends(require("users:admin")), db
     errs = password_policy_errors(body.password)
     if errs:
         raise HTTPException(422, "password policy: " + "; ".join(errs))
-    if db.execute(select(User).where((User.username == body.username) | (User.email == body.email))).first():
-        raise HTTPException(409, "username or email already exists")
+    # unique across organisations: sign-in does not ask for the organisation
+    if db.execute(select(User.id).where((User.username == body.username) | (User.email == body.email)),
+                  execution_options={"all_tenants": True}).first():
+        raise HTTPException(409, "username or email already in use")
     u = User(username=body.username, email=body.email, full_name=body.full_name, role=body.role, password_hash=hash_password(body.password),
              extra_permissions=[x for x in body.extra_permissions if x in ALL_PERMISSIONS], must_change_password=True)
     db.add(u)
@@ -79,7 +81,7 @@ def update_user(uid: int, body: UserPatch, p: Principal = Depends(require("users
         raise HTTPException(422, "unknown role")
     if u.id == p.user.id and (changes.get("role", u.role) != u.role or changes.get("is_active") is False):
         raise HTTPException(400, "you cannot change your own role or disable yourself")
-    if u.auth_source == "oidc" and ("reset_password" in changes or changes.get("role", u.role) != u.role):
+    if u.auth_source != "local" and ("reset_password" in changes or changes.get("role", u.role) != u.role):
         raise HTTPException(409, "this account signs in through the identity provider, which sets its role; it has no local password")
     if "reset_password" in changes:
         errs = password_policy_errors(changes["reset_password"])
@@ -174,7 +176,7 @@ def kill_switch(body: KillIn, p: Principal = Depends(require("agents:read")), db
             t.status, t.block_reason = "cancelled", "emergency stop"
         db.commit()
     audit.record(db, p.name, "agents.kill_switch", details=v, ip=p.ip)
-    hub.publish("system", {"kill_switch": v})
+    hub.publish("system", {"kill_switch": v}, tenant=p.tenant_id)
     return v
 
 
@@ -207,7 +209,7 @@ def approval_decide(aid: int, body: DecisionIn, p: Principal = Depends(require("
         from onx.agents.orchestrator import on_task_approval
         from onx.core.jobs import enqueue
         on_task_approval(db, ap.payload["task_id"], body.approve)
-        enqueue("mission.step", {"mission_id": ap.payload["mission_id"]}, p.name)
+        enqueue("mission.step", {"mission_id": ap.payload["mission_id"]}, p.name, tenant_id=p.tenant_id)
     elif ap.kind == "workflow_step":
         from onx.automation.engine import on_approval as wf_approval
         wf_approval(db, ap.payload["run_id"], ap.payload["node"], body.approve)

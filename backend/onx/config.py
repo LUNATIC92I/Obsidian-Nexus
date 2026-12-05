@@ -72,6 +72,7 @@ class Settings:
     oidc_role_claim: str = field(default_factory=lambda: _env("OIDC_ROLE_CLAIM", "groups"))
     oidc_role_map: str = field(default_factory=lambda: _env("OIDC_ROLE_MAP", "{}"))  # JSON: claim value -> ONX role
     oidc_default_role: str | None = field(default_factory=lambda: _env("OIDC_DEFAULT_ROLE"))  # unset: unmapped users refused
+    sso_tenant: str = field(default_factory=lambda: _env("SSO_TENANT", "platform"))  # organisation (slug) of SSO accounts
     oidc_require_mfa: bool = field(default_factory=lambda: _bool("OIDC_REQUIRE_MFA", False))  # needs "mfa" in the amr claim
 
     def __post_init__(self) -> None:

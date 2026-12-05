@@ -4,7 +4,8 @@ Without Redis, events are fanned out in process. With ONX_REDIS_URL, every proce
 workers) publishes to one Redis channel and each API process relays that channel to its own WebSocket clients,
 so events produced by workers reach the console.
 
-Each subscriber only receives topics its permissions allow (TOPIC_PERMISSIONS); unknown topics are not sent.
+Each subscriber only receives topics its permissions allow (TOPIC_PERMISSIONS), and only messages of its own tenant;
+unknown topics are not sent.
 """
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ def topic_allowed(topic: str, permissions: set[str]) -> bool:
 
 class EventHub:
     def __init__(self) -> None:
-        self._subscribers: dict[asyncio.Queue, set[str]] = {}
+        self._subscribers: dict[asyncio.Queue, tuple[set[str], int]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._redis = None
         self._redis_checked = False
@@ -51,9 +52,9 @@ class EventHub:
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
 
-    def subscribe(self, permissions: set[str] | None = None) -> asyncio.Queue:
+    def subscribe(self, permissions: set[str] | None = None, tenant: int = 1) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=500)
-        self._subscribers[q] = set(permissions or ())
+        self._subscribers[q] = (set(permissions or ()), int(tenant))
         return q
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
@@ -69,9 +70,11 @@ class EventHub:
                 self._redis = redis.Redis.from_url(url, socket_timeout=2, socket_connect_timeout=2)
         return self._redis
 
-    def publish(self, topic: str, data: Any) -> None:
-        """Thread safe publish usable from sync code, in the API or in a worker."""
-        msg = json.dumps({"topic": topic, "ts": datetime.now(UTC).isoformat(), "data": data}, default=str)
+    def publish(self, topic: str, data: Any, tenant: int | None = None) -> None:
+        """Thread safe publish usable from sync code, in the API or in a worker. Delivered to subscribers of `tenant`
+        only (the platform tenant when not given)."""
+        tenant = int(tenant or 1)
+        msg = json.dumps({"topic": topic, "tenant": tenant, "ts": datetime.now(UTC).isoformat(), "data": data}, default=str)
         r = self._client()
         if r is not None:
             try:
@@ -79,9 +82,9 @@ class EventHub:
                 return
             except Exception as exc:
                 log.warning("event publish to Redis failed (%s); delivering locally only", exc)
-        self._deliver(topic, msg)
+        self._deliver(topic, tenant, msg)
 
-    def _deliver(self, topic: str, msg: str) -> None:
+    def _deliver(self, topic: str, tenant: int, msg: str) -> None:
         loop = self._loop
         if loop is None or loop.is_closed():
             return
@@ -90,13 +93,13 @@ class EventHub:
         except RuntimeError:
             running = None
         if running is loop:
-            self._fanout(topic, msg)
+            self._fanout(topic, tenant, msg)
         else:
-            loop.call_soon_threadsafe(self._fanout, topic, msg)
+            loop.call_soon_threadsafe(self._fanout, topic, tenant, msg)
 
-    def _fanout(self, topic: str, msg: str) -> None:
-        for q, perms in list(self._subscribers.items()):
-            if not topic_allowed(topic, perms):
+    def _fanout(self, topic: str, tenant: int, msg: str) -> None:
+        for q, (perms, sub_tenant) in list(self._subscribers.items()):
+            if sub_tenant != tenant or not topic_allowed(topic, perms):
                 continue
             try:
                 q.put_nowait(msg)
@@ -130,10 +133,11 @@ class EventHub:
                         continue
                     raw = m["data"].decode() if isinstance(m["data"], bytes) else str(m["data"])
                     try:
-                        topic = json.loads(raw).get("topic", "")
-                    except ValueError:
-                        continue
-                    self._deliver(topic, raw)
+                        parsed = json.loads(raw)
+                        topic, tenant = parsed.get("topic", ""), int(parsed["tenant"])
+                    except (ValueError, KeyError, TypeError):
+                        continue  # no tenant: deliver to nobody
+                    self._deliver(topic, tenant, raw)
                 ps.close()
             except Exception as exc:
                 log.warning("event relay disconnected (%s); retrying in %.0fs", exc, backoff)

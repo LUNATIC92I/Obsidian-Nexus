@@ -30,8 +30,9 @@ from onx.core.security import (
     verify_password,
     verify_totp,
 )
+from onx.core.tenancy import bind
 from onx.db import get_db
-from onx.models import User, UserSession, utcnow
+from onx.models import Tenant, User, UserSession, utcnow
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 LOCK_AFTER = 5
@@ -61,6 +62,11 @@ class PasswordIn(BaseModel):
     new_password: str = Field(min_length=12, max_length=256)
 
 
+def _tenant_open(db: Session, user: User) -> bool:
+    t = db.get(Tenant, user.tenant_id)
+    return t is not None and t.is_active
+
+
 def _issue(db: Session, user: User, request: Request, mfa: bool) -> dict:
     s = get_settings()
     refresh, refresh_hash = new_refresh_token()
@@ -80,12 +86,17 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(429, "too many login attempts")
     user = db.execute(select(User).where(User.username == body.username)).scalar_one_or_none()
     now = utcnow()
+    if user is not None:
+        bind(db, user.tenant_id)  # the attempt is audited in the account's organisation
+    if user is not None and not _tenant_open(db, user):
+        audit.record(db, body.username, "auth.login", outcome="denied", details={"reason": "organisation disabled"}, ip=ip)
+        raise HTTPException(401, "invalid credentials")
     if user and user.locked_until:
         lu = user.locked_until if user.locked_until.tzinfo else user.locked_until.replace(tzinfo=now.tzinfo)
         if lu > now:
             audit.record(db, body.username, "auth.login", outcome="denied", details={"reason": "locked"}, ip=ip)
             raise HTTPException(423, "account temporarily locked")
-    if user is not None and user.auth_source == "oidc":  # single sign-on accounts have no usable local password
+    if user is not None and user.auth_source != "local":  # single sign-on accounts have no usable local password
         audit.record(db, body.username, "auth.login", outcome="denied", details={"reason": "single sign-on account"}, ip=ip)
         raise HTTPException(401, "invalid credentials")
     if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
@@ -115,7 +126,9 @@ def mfa_verify(body: MfaIn, request: Request, db: Session = Depends(get_db)):
     except jwt.PyJWTError as e:
         raise HTTPException(401, "challenge expired") from e
     user = db.get(User, int(payload["sub"]))
-    if not user or not user.mfa_secret or not verify_totp(user.mfa_secret, body.code):
+    if user is not None:
+        bind(db, user.tenant_id)
+    if not user or not user.mfa_secret or not _tenant_open(db, user) or not verify_totp(user.mfa_secret, body.code):
         audit.record(db, user.username if user else "?", "auth.mfa", outcome="failure", ip=ip)
         raise HTTPException(401, "invalid code")
     audit.record(db, user.username, "auth.login", details={"mfa": True}, ip=ip)
@@ -133,7 +146,7 @@ def refresh(body: RefreshIn, request: Request, db: Session = Depends(get_db)):
     if exp < now:
         raise HTTPException(401, "session expired")
     user = db.get(User, sess.user_id)
-    if not user or not user.is_active:
+    if not user or not user.is_active or not _tenant_open(db, user):
         raise HTTPException(401, "account disabled")
     new_refresh, new_hash = new_refresh_token()  # rotation
     sess.refresh_hash, sess.last_seen = new_hash, now
@@ -156,12 +169,21 @@ def logout(p: Principal = Depends(current), db: Session = Depends(get_db)):
 def me(p: Principal = Depends(current)):
     u = p.user
     return {"id": u.id, "username": u.username, "email": u.email, "full_name": u.full_name, "role": u.role, "mfa_enabled": u.mfa_enabled,
-            "permissions": sorted(p.permissions), "must_change_password": u.must_change_password, "auth_source": u.auth_source}
+            "permissions": sorted(p.permissions), "must_change_password": u.must_change_password, "auth_source": u.auth_source,
+            "tenant": _tenant_info(p)}
+
+
+def _tenant_info(p: Principal) -> dict:
+    from onx.core.tenancy import PLATFORM_TENANT
+    from onx.db import SessionLocal
+    with SessionLocal() as db:
+        t = db.get(Tenant, p.tenant_id)
+        return {"id": t.id, "slug": t.slug, "name": t.name, "platform": t.id == PLATFORM_TENANT} if t else {}
 
 
 @router.post("/mfa/setup")
 def mfa_setup(p: Principal = Depends(current), db: Session = Depends(get_db)):
-    if p.user.auth_source == "oidc":
+    if p.user.auth_source != "local":
         raise HTTPException(409, "multi-factor authentication for this account is handled by the identity provider")
     if p.user.mfa_enabled:
         raise HTTPException(400, "MFA already enabled")
@@ -193,7 +215,7 @@ def mfa_disable(body: CodeIn, p: Principal = Depends(current), db: Session = Dep
 
 @router.post("/password")
 def change_password(body: PasswordIn, p: Principal = Depends(current), db: Session = Depends(get_db)):
-    if p.user.auth_source == "oidc":
+    if p.user.auth_source != "local":
         raise HTTPException(409, "this account signs in through the identity provider and has no local password")
     if not verify_password(body.current_password, p.user.password_hash):
         raise HTTPException(400, "current password is incorrect")
@@ -263,15 +285,30 @@ def _unique_username(db: Session, ident: oidc.Identity) -> str:
     return name
 
 
-def _sso_user(db: Session, ident: oidc.Identity, ip: str) -> User:
+def _sso_tenant(db: Session) -> Tenant:
+    """Accounts created by single sign-on join the organisation named by ONX_SSO_TENANT (slug)."""
+    slug = get_settings().sso_tenant
+    t = db.execute(select(Tenant).where(Tenant.slug == slug)).scalar_one_or_none()
+    if t is None or not t.is_active:
+        raise oidc.OidcError("single sign-on is not attached to an active organisation")
+    return t
+
+
+def _sso_user(db: Session, ident: oidc.Identity, ip: str, source: str = "oidc") -> User:
     user = db.execute(select(User).where(User.external_subject == ident.subject)).scalar_one_or_none()
+    if user is not None:
+        bind(db, user.tenant_id)
+        if not _tenant_open(db, user):
+            raise oidc.OidcError("this organisation is disabled")
     if user is None:
+        tenant = _sso_tenant(db)
         if db.execute(select(User.id).where(User.email == ident.email)).first():
             # never attach an identity to an existing account on the strength of an e-mail claim
             raise oidc.OidcError("an account with this e-mail address already exists; an administrator must rename or "
                                  "remove it before single sign-on can create yours")
+        bind(db, tenant.id)
         user = User(username=_unique_username(db, ident), email=ident.email, full_name=ident.name[:128], role=ident.role,
-                    password_hash=hash_password(secrets.token_urlsafe(32)), auth_source="oidc",
+                    password_hash=hash_password(secrets.token_urlsafe(32)), auth_source=source,
                     external_subject=ident.subject, must_change_password=False)
         db.add(user)
         db.commit()

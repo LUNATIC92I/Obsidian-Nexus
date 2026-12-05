@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import {
-  Activity, BarChart3, Bell, Bot, Bug, Cloud, Crosshair, FileText, Fingerprint, Gauge, Globe2, GitBranch, Hexagon, KeyRound, LayoutDashboard,
+  Activity, BarChart3, Bell, Bot, Bug, Building2, Cloud, Crosshair, FileText, Fingerprint, Gauge, Globe2, GitBranch, Hexagon, KeyRound, LayoutDashboard,
   LogOut, Network, Plug, Power, Radar, ScrollText, Search, Settings, ShieldAlert, ShieldCheck, Siren, Target, Users, Workflow, Wrench,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -10,7 +10,7 @@ import { useApi } from '../lib/hooks'
 import { useLiveState } from '../lib/live'
 import { LiveFeed } from './LiveFeed'
 
-export const NAV: { group: string; items: { to: string; label: string; icon: React.ElementType; perm?: string }[] }[] = [
+export const NAV: { group: string; items: { to: string; label: string; icon: React.ElementType; perm?: string; platform?: boolean }[] }[] = [
   { group: 'Command', items: [
     { to: '/', label: 'Overview', icon: LayoutDashboard },
     { to: '/command', label: 'Command Center', icon: Gauge, perm: 'soc:read' },
@@ -41,6 +41,7 @@ export const NAV: { group: string; items: { to: string; label: string; icon: Rea
     { to: '/reports', label: 'Reports Center', icon: FileText, perm: 'reports:read' },
     { to: '/integrations', label: 'Integrations Hub', icon: Plug, perm: 'integrations:read' },
     { to: '/users', label: 'User Management', icon: Users, perm: 'users:read' },
+    { to: '/organisations', label: 'Organisations', icon: Building2, perm: 'users:admin', platform: true },
     { to: '/audit', label: 'Audit Logs', icon: ScrollText, perm: 'audit:read' },
     { to: '/settings', label: 'System Settings', icon: Settings },
   ] },
@@ -65,7 +66,7 @@ export default function Layout() {
         </div>
         <nav className="flex-1 overflow-y-auto py-3">
           {NAV.map((g) => {
-            const items = g.items.filter((i) => !i.perm || can(i.perm))
+            const items = g.items.filter((i) => (!i.perm || can(i.perm)) && (!i.platform || me?.tenant?.platform))
             if (!items.length) return null
             return (
               <div key={g.group} className="mb-3">
@@ -82,7 +83,7 @@ export default function Layout() {
         </nav>
         <div className="border-t border-graphite-800 p-3 text-[11.5px]">
           <div className="flex items-center justify-between">
-            <div className="min-w-0"><div className="text-graphite-100 truncate">{me?.full_name || me?.username}</div><div className="text-graphite-400">{me?.role}{me?.mfa_enabled ? ' · MFA' : ''}</div></div>
+            <div className="min-w-0"><div className="text-graphite-100 truncate">{me?.full_name || me?.username}</div><div className="text-graphite-400">{me?.role}{me?.mfa_enabled ? ' · MFA' : ''}</div>{me?.tenant && <div className="text-cyan-400/80 truncate" title="Organisation">{me.tenant.name}</div>}</div>
             <button title="Sign out" onClick={async () => { await logout(); nav('/login') }} className="text-graphite-300 hover:text-white"><LogOut size={15} /></button>
           </div>
         </div>

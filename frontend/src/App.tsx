@@ -29,6 +29,7 @@ const P = {
   Integrations: lazy(() => import('./pages/Integrations')),
   Tools: lazy(() => import('./pages/Tools')),
   Users: lazy(() => import('./pages/Users')),
+  Organisations: lazy(() => import('./pages/Organisations')),
   Audit: lazy(() => import('./pages/Audit')),
   Settings: lazy(() => import('./pages/Settings')),
 }
@@ -46,7 +47,7 @@ const routes: [string, React.ComponentType][] = [
   ['/', P.Overview], ['/command', P.Command], ['/intel', P.Intel], ['/map', P.Map], ['/soc', P.Soc], ['/incidents', P.Incidents],
   ['/hunting', P.Hunting], ['/agents', P.Agents], ['/autonomous', P.Autonomous], ['/pentest', P.Pentest], ['/vulns', P.Vulns],
   ['/network', P.Network], ['/cloud', P.Cloud], ['/forensics', P.Forensics], ['/malware', P.Malware], ['/detection', P.Detection],
-  ['/automation', P.Automation], ['/reports', P.Reports], ['/integrations', P.Integrations], ['/tools', P.Tools], ['/users', P.Users],
+  ['/automation', P.Automation], ['/reports', P.Reports], ['/integrations', P.Integrations], ['/tools', P.Tools], ['/users', P.Users], ['/organisations', P.Organisations],
   ['/audit', P.Audit], ['/settings', P.Settings],
 ]
 

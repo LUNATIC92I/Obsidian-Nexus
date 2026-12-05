@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from onx.core.tenancy import TenantMixin
 from onx.db import Base
 
 
@@ -22,8 +23,18 @@ class DemoMixin:
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 
 
-# --------------------------------------------------------------------------- identity
-class User(Base, TimestampMixin):
+# --------------------------------------------------------------------------- tenants & identity
+class Tenant(Base, TimestampMixin):
+    """An organisation served by this deployment. Tenant 1 is the platform operator."""
+    __tablename__ = "tenants"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(128), default="system")
+
+
+class User(Base, TenantMixin, TimestampMixin):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
@@ -57,7 +68,7 @@ class UserSession(Base):
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class AuditLog(Base):
+class AuditLog(Base, TenantMixin):
     __tablename__ = "audit_log"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
@@ -72,7 +83,7 @@ class AuditLog(Base):
     hash: Mapped[str] = mapped_column(String(64), unique=True)
 
 
-class Approval(Base, TimestampMixin):
+class Approval(Base, TenantMixin, TimestampMixin):
     __tablename__ = "approvals"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     kind: Mapped[str] = mapped_column(String(64))  # tool_execution | mission_task | workflow_step
@@ -88,7 +99,9 @@ class Approval(Base, TimestampMixin):
 
 
 class SystemSetting(Base):
+    """Per-tenant settings (kill switch, ...). Platform-wide values live in the platform tenant (1)."""
     __tablename__ = "settings"
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True)
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -96,7 +109,7 @@ class SystemSetting(Base):
 
 
 # --------------------------------------------------------------------------- assets & scope
-class Asset(Base, TimestampMixin, DemoMixin):
+class Asset(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "assets"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), index=True)
@@ -115,7 +128,7 @@ class Asset(Base, TimestampMixin, DemoMixin):
     attributes: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
-class Engagement(Base, TimestampMixin, DemoMixin):
+class Engagement(Base, TenantMixin, TimestampMixin, DemoMixin):
     """Authorised scope + rules of engagement. Nothing offensive runs outside an active engagement."""
     __tablename__ = "engagements"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -140,10 +153,11 @@ class Engagement(Base, TimestampMixin, DemoMixin):
 
 
 # --------------------------------------------------------------------------- intelligence
-class IntelFeed(Base, TimestampMixin, DemoMixin):
+class IntelFeed(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "intel_feeds"
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_intel_feed_name"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(128), unique=True)
+    name: Mapped[str] = mapped_column(String(128))
     feed_type: Mapped[str] = mapped_column(String(32))  # stix|taxii|misp|csv|text|url_list|manual
     url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -156,9 +170,9 @@ class IntelFeed(Base, TimestampMixin, DemoMixin):
     indicator_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class Indicator(Base, TimestampMixin, DemoMixin):
+class Indicator(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "indicators"
-    __table_args__ = (UniqueConstraint("ioc_type", "value", name="uq_indicator"),)
+    __table_args__ = (UniqueConstraint("tenant_id", "ioc_type", "value", name="uq_indicator"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ioc_type: Mapped[str] = mapped_column(String(16), index=True)  # ipv4|ipv6|domain|url|md5|sha1|sha256|email|cidr
     value: Mapped[str] = mapped_column(String(2048), index=True)
@@ -183,7 +197,7 @@ class Indicator(Base, TimestampMixin, DemoMixin):
     history: Mapped[list] = mapped_column(JSON, default=list)
 
 
-class IndicatorSighting(Base):
+class IndicatorSighting(Base, TenantMixin):
     __tablename__ = "indicator_sightings"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     indicator_id: Mapped[int] = mapped_column(ForeignKey("indicators.id", ondelete="CASCADE"), index=True)
@@ -194,7 +208,7 @@ class IndicatorSighting(Base):
 
 
 # --------------------------------------------------------------------------- events & SOC
-class SecurityEvent(Base, DemoMixin):
+class SecurityEvent(Base, TenantMixin, DemoMixin):
     __tablename__ = "security_events"
     __table_args__ = (Index("ix_event_ts_host", "ts", "host"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -219,7 +233,7 @@ class SecurityEvent(Base, DemoMixin):
     raw: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
-class Alert(Base, TimestampMixin, DemoMixin):
+class Alert(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "alerts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(512))
@@ -241,7 +255,7 @@ class Alert(Base, TimestampMixin, DemoMixin):
     dedup_key: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
 
 
-class Incident(Base, TimestampMixin, DemoMixin):
+class Incident(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "incidents"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(512))
@@ -262,7 +276,7 @@ class Incident(Base, TimestampMixin, DemoMixin):
     alerts: Mapped[list[Alert]] = relationship(foreign_keys=[Alert.incident_id], lazy="selectin")
 
 
-class Case(Base, TimestampMixin, DemoMixin):
+class Case(Base, TenantMixin, TimestampMixin, DemoMixin):
     """Investigation dossier (CAIRN-style): entities, timeline, evidence, findings."""
     __tablename__ = "cases"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -278,7 +292,7 @@ class Case(Base, TimestampMixin, DemoMixin):
     time_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class Evidence(Base, DemoMixin):
+class Evidence(Base, TenantMixin, DemoMixin):
     __tablename__ = "evidence"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     case_id: Mapped[int | None] = mapped_column(ForeignKey("cases.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -297,7 +311,7 @@ class Evidence(Base, DemoMixin):
     custody: Mapped[list[CustodyEntry]] = relationship(back_populates="evidence", lazy="selectin", order_by="CustodyEntry.id")
 
 
-class CustodyEntry(Base):
+class CustodyEntry(Base, TenantMixin):
     __tablename__ = "custody_entries"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     evidence_id: Mapped[int] = mapped_column(ForeignKey("evidence.id", ondelete="CASCADE"), index=True)
@@ -327,7 +341,7 @@ class CVE(Base):
     source: Mapped[str] = mapped_column(String(32), default="manual")
 
 
-class Vulnerability(Base, TimestampMixin, DemoMixin):
+class Vulnerability(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "vulnerabilities"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(512))
@@ -357,7 +371,7 @@ class Vulnerability(Base, TimestampMixin, DemoMixin):
 
 
 # --------------------------------------------------------------------------- detection & hunting
-class DetectionRule(Base, TimestampMixin, DemoMixin):
+class DetectionRule(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "detection_rules"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(255))
@@ -375,7 +389,7 @@ class DetectionRule(Base, TimestampMixin, DemoMixin):
     expires: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class Hunt(Base, TimestampMixin, DemoMixin):
+class Hunt(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "hunts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
@@ -392,7 +406,7 @@ class Hunt(Base, TimestampMixin, DemoMixin):
 
 
 # --------------------------------------------------------------------------- tools, agents, missions
-class ToolExecution(Base, TimestampMixin):
+class ToolExecution(Base, TenantMixin, TimestampMixin):
     __tablename__ = "tool_executions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     tool: Mapped[str] = mapped_column(String(64), index=True)
@@ -416,7 +430,7 @@ class ToolExecution(Base, TimestampMixin):
     block_reason: Mapped[str] = mapped_column(Text, default="")
 
 
-class Mission(Base, TimestampMixin, DemoMixin):
+class Mission(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "missions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
@@ -436,7 +450,7 @@ class Mission(Base, TimestampMixin, DemoMixin):
     tasks: Mapped[list[MissionTask]] = relationship(back_populates="mission", lazy="selectin", order_by="MissionTask.seq", cascade="all, delete-orphan")
 
 
-class MissionTask(Base, TimestampMixin):
+class MissionTask(Base, TenantMixin, TimestampMixin):
     __tablename__ = "mission_tasks"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     mission_id: Mapped[int] = mapped_column(ForeignKey("missions.id", ondelete="CASCADE"), index=True)
@@ -457,7 +471,7 @@ class MissionTask(Base, TimestampMixin):
     mission: Mapped[Mission] = relationship(back_populates="tasks")
 
 
-class MissionFact(Base):
+class MissionFact(Base, TenantMixin):
     """Blackboard: facts shared between agents of a mission."""
     __tablename__ = "mission_facts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -470,7 +484,7 @@ class MissionFact(Base):
     confidence: Mapped[int] = mapped_column(Integer, default=50)
 
 
-class AgentRun(Base, TimestampMixin):
+class AgentRun(Base, TenantMixin, TimestampMixin):
     __tablename__ = "agent_runs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     agent: Mapped[str] = mapped_column(String(64), index=True)
@@ -489,7 +503,7 @@ class AgentRun(Base, TimestampMixin):
 
 
 # --------------------------------------------------------------------------- automation, reports, connectors, jobs
-class Workflow(Base, TimestampMixin, DemoMixin):
+class Workflow(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "workflows"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
@@ -501,7 +515,7 @@ class Workflow(Base, TimestampMixin, DemoMixin):
     version: Mapped[int] = mapped_column(Integer, default=1)
 
 
-class WorkflowRun(Base, TimestampMixin):
+class WorkflowRun(Base, TenantMixin, TimestampMixin):
     __tablename__ = "workflow_runs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     workflow_id: Mapped[int] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), index=True)
@@ -514,7 +528,7 @@ class WorkflowRun(Base, TimestampMixin):
     started_by: Mapped[str] = mapped_column(String(128), default="system")
 
 
-class Report(Base, TimestampMixin, DemoMixin):
+class Report(Base, TenantMixin, TimestampMixin, DemoMixin):
     __tablename__ = "reports"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(512))
@@ -526,10 +540,11 @@ class Report(Base, TimestampMixin, DemoMixin):
     classification: Mapped[str] = mapped_column(String(32), default="TLP:AMBER")
 
 
-class Connector(Base, TimestampMixin):
+class Connector(Base, TenantMixin, TimestampMixin):
     __tablename__ = "connectors"
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_connector_name"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(64), unique=True)  # adapter key
+    name: Mapped[str] = mapped_column(String(64))  # adapter key
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     config: Mapped[dict] = mapped_column(JSON, default=dict)  # non secret
     secrets_encrypted: Mapped[str] = mapped_column(Text, default="")
@@ -540,7 +555,7 @@ class Connector(Base, TimestampMixin):
     sync_stats: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
-class TaskJob(Base, TimestampMixin):
+class TaskJob(Base, TenantMixin, TimestampMixin):
     """Persistent record of every asynchronous job (queue-backend independent)."""
     __tablename__ = "task_jobs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

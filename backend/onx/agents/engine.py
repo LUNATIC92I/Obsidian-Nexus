@@ -48,7 +48,7 @@ class AgentContext:
         self.run.steps = [*self.run.steps, {"ts": utcnow().isoformat(), "kind": kind, "message": message,
                                             "data": json.loads(json.dumps(data or {}, default=str))}]
         self.db.commit()
-        hub.publish("agents", {"run_id": self.run.id, "agent": self.run.agent, "step": kind, "message": message})
+        hub.publish("agents", {"run_id": self.run.id, "agent": self.run.agent, "step": kind, "message": message}, tenant=self.run.tenant_id)
 
     def require(self, perm: str) -> None:
         if not has_permission(self.permissions, perm):
@@ -147,7 +147,7 @@ def run_agent(db: Session, agent_key: str, action_name: str, params: dict, launc
     db.commit()
     audit.record(db, f"agent:{agent_key}", "agent.finished", f"agent_run:{run.id}", "success" if run.status == "succeeded" else "failure",
                  {"status": run.status, "error": run.error[:500]}, actor_type="agent")
-    hub.publish("agents", {"run_id": run.id, "agent": agent_key, "status": run.status})
+    hub.publish("agents", {"run_id": run.id, "agent": agent_key, "status": run.status}, tenant=run.tenant_id)
     return run
 
 

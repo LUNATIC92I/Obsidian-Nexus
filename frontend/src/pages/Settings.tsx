@@ -35,7 +35,7 @@ function Account() {
   useEffect(() => { if (s?.otpauth_uri) QRCode.toDataURL(s.otpauth_uri, { margin: 1, width: 180, color: { dark: '#dfe4ea', light: '#0a0d12' } }).then(setQr) }, [s])
   return (
     <div className="grid xl:grid-cols-3 gap-4">
-      {me?.auth_source === 'oidc' ? (
+      {me?.auth_source && me.auth_source !== 'local' ? (
         <Panel title="Sign-in" className="xl:col-span-2">
           <p className="text-[12.5px] text-graphite-200">This account signs in through the organisation's identity provider. Its password, multi-factor
             authentication and role are managed there; the role is updated at each sign-in.</p>

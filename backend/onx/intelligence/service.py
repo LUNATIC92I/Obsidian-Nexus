@@ -7,6 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from onx.core.events import hub
+from onx.core.tenancy import tenant_of
 from onx.intelligence import ioc as iocmod
 from onx.models import Alert, Indicator, IndicatorSighting, SecurityEvent, utcnow
 
@@ -66,7 +67,7 @@ def upsert(db: Session, items: list[dict], source: str, default_ttl_days: int = 
             updated += 1
         rescore(ind)
     db.commit()
-    hub.publish("intel", {"created": created, "updated": updated, "source": source})
+    hub.publish("intel", {"created": created, "updated": updated, "source": source}, tenant=tenant_of(db))
     return {"created": created, "updated": updated}
 
 
@@ -165,7 +166,7 @@ def correlate(db: Session, since: datetime | None = None, create_alerts: bool = 
                     alert.event_ids = list(dict.fromkeys([*alert.event_ids, ev.id]))[-500:]
     db.commit()
     if new_sightings:
-        hub.publish("intel", {"sightings": new_sightings, "alerts": alerts_created})
+        hub.publish("intel", {"sightings": new_sightings, "alerts": alerts_created}, tenant=tenant_of(db))
     return {"events_scanned": len(events), "indicators": len(active), "new_sightings": new_sightings, "alerts_created": alerts_created}
 
 

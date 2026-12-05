@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from onx.api.common import get_or_404, parse_dt, to_dict
 from onx.api.deps import Principal, require
 from onx.core import audit
-from onx.db import SessionLocal, get_db
+from onx.core.tenancy import session_for
+from onx.db import get_db
 from onx.models import Alert, Asset, Case, Incident, Indicator, SecurityEvent, utcnow
 from onx.soc import normalize as norm
 from onx.soc.service import dashboard, detect_anomalies, entity_events, entity_graph, ingest, query_events, timeline
@@ -49,7 +50,7 @@ def _ingest(body: bytes, fmt: str | None, p: Principal) -> dict:
         evs = norm.parse_payload(body, fmt)
     except (ValueError, KeyError) as e:
         raise HTTPException(422, f"could not parse events: {e}") from e
-    with SessionLocal() as db:
+    with session_for(p.tenant_id) as db:
         res = ingest(db, evs)
         audit.record(db, p.name, "events.ingested", details={"count": res["ingested"], "format": fmt}, ip=p.ip)
     return res

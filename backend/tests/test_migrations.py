@@ -61,3 +61,31 @@ def test_legacy_schema_is_stamped_then_upgraded():
     assert migrations.upgrade(engine) == migrations.head()
     with engine.connect() as conn:  # existing rows kept, new columns filled with their defaults
         assert conn.execute(text("SELECT username, auth_source, external_subject FROM users")).all() == [("legacy", "local", None)]
+
+
+@pytest.mark.parametrize("engine", list(_engines()), ids=lambda e: e.dialect.name)
+def test_existing_rows_join_the_platform_tenant(engine):
+    """0003 (tenants): records written before tenants existed belong to the platform tenant, settings keep their values."""
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as c:
+            c.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    cfg = migrations.config(engine.url.render_as_string(hide_password=False))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0002")
+        conn.execute(text("INSERT INTO settings (key, value, updated_at, updated_by) VALUES "
+                          "('agents.kill_switch', '{\"engaged\": true}', '2026-01-01', 'x')"))
+        conn.execute(text("INSERT INTO connectors (name, enabled, config, secrets_encrypted, status, last_error, sync_stats, "
+                          "created_at, updated_at) VALUES ('misp', false, '{}', '', 'configured', '', '{}', '2026-01-01', '2026-01-01')"))
+    assert migrations.upgrade(engine) == migrations.head()
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT tenant_id, key FROM settings")).all() == [(1, "agents.kill_switch")]
+        assert conn.execute(text("SELECT tenant_id, name FROM connectors")).all() == [(1, "misp")]
+        assert conn.execute(text("SELECT id, slug FROM tenants")).all() == [(1, "platform")]
+    with engine.begin() as conn:  # the next tenant gets id 2, and every insert must name its tenant
+        conn.execute(text("INSERT INTO tenants (slug, name, is_active, created_by, created_at, updated_at) "
+                          "VALUES ('second', 'Second', true, 't', '2026-01-01', '2026-01-01')"))
+        assert conn.execute(text("SELECT id FROM tenants WHERE slug = 'second'")).scalar() == 2
+    with pytest.raises(Exception), engine.begin() as conn:  # noqa: B017 - NOT NULL violation, driver specific class
+        conn.execute(text("INSERT INTO connectors (name, enabled, config, secrets_encrypted, status, last_error, sync_stats, "
+                          "created_at, updated_at) VALUES ('x', false, '{}', '', 'c', '', '{}', '2026-01-01', '2026-01-01')"))

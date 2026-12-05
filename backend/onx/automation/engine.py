@@ -12,6 +12,7 @@ from onx.core import audit
 from onx.core.approvals import request_approval
 from onx.core.control import get_setting, kill_switch_engaged, put_setting
 from onx.core.events import hub
+from onx.core.tenancy import tenant_of
 from onx.models import Alert, Incident, Vulnerability, Workflow, WorkflowRun, utcnow
 
 ACTIONS: dict[str, dict] = {}
@@ -154,7 +155,7 @@ def advance(db: Session, run_id: int, from_node: str | None = None) -> WorkflowR
             run.status = "succeeded"
     run.context, run.log = ctx, log
     db.commit()
-    hub.publish("workflows", {"run_id": run.id, "status": run.status})
+    hub.publish("workflows", {"run_id": run.id, "status": run.status}, tenant=run.tenant_id)
     return run
 
 
@@ -296,7 +297,7 @@ def _a_note(db, p, ctx):
 
 @wf_action("notify", "Notify (in-app + optional webhook connector)", {"message": "string", "channel": "string"})
 def _a_notify(db, p, ctx):
-    hub.publish("notifications", {"message": str(p.get("message"))[:1000], "channel": p.get("channel") or "soc"})
+    hub.publish("notifications", {"message": str(p.get("message"))[:1000], "channel": p.get("channel") or "soc"}, tenant=tenant_of(db))
     from onx.integrations.service import send_webhook
     delivered = send_webhook(db, {"text": str(p.get("message"))[:1000]})
     return {"delivered_in_app": True, "webhook": delivered}

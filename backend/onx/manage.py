@@ -47,7 +47,7 @@ def reindex_events(batch: int, reset: bool = False) -> int:
         eventstore.drop_index()
         print("OpenSearch mirror removed")
     done, last = 0, 0
-    cols = [SecurityEvent.id, *(getattr(SecurityEvent, c) for c in EVENT_COLUMNS if c != "raw")]
+    cols = [SecurityEvent.id, SecurityEvent.tenant_id, *(getattr(SecurityEvent, c) for c in EVENT_COLUMNS if c != "raw")]
     with SessionLocal() as db:
         while True:
             rows = db.execute(select(*cols).where(SecurityEvent.id > last).order_by(SecurityEvent.id).limit(batch)).all()

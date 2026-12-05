@@ -19,7 +19,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 import onx.registry  # noqa: F401  (job handlers)
 from onx import __version__
-from onx.api import admin, auth, detection, intel, operations, platform, soc
+from onx.api import admin, auth, detection, intel, operations, platform, soc, tenants
 from onx.api.deps import resolve_token
 from onx.config import get_settings
 from onx.core import audit
@@ -28,6 +28,7 @@ from onx.core.observability import configure_logging, metrics, request_id
 from onx.core.ratelimit import limiter
 from onx.core.rbac import permissions_for
 from onx.core.security import hash_password
+from onx.core.tenancy import PLATFORM_TENANT, session_for
 from onx.db import SessionLocal, migrate
 from onx.models import User
 
@@ -39,7 +40,7 @@ configure_logging(get_settings().log_format, get_settings().log_level)
 def bootstrap() -> None:
     migrate()
     s = get_settings()
-    with SessionLocal() as db:
+    with session_for(PLATFORM_TENANT) as db:
         if db.execute(select(User).limit(1)).first() is None:
             pwd = s.bootstrap_admin_password or secrets.token_urlsafe(18)
             db.add(User(username="admin", email="admin@onx.local", full_name="Platform administrator", role="admin",
@@ -50,13 +51,14 @@ def bootstrap() -> None:
                 log.warning("Initial admin password (shown once, change it at first login): %s", pwd)
         from onx.demo.library import install
         install(db)
+        if s.load_demo_data:
+            from onx.demo.seed import seed
+            seed(db)
+    with SessionLocal() as db:  # every organisation's interrupted missions
         from onx.agents.orchestrator import recover_interrupted
         n = recover_interrupted(db)
         if n:
             log.info("recovered %s interrupted mission tasks", n)
-        if s.load_demo_data:
-            from onx.demo.seed import seed
-            seed(db)
 
 
 def _scheduler(stop: threading.Event) -> None:
@@ -190,7 +192,7 @@ async def validation_handler(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": "validation error", "errors": [{"loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]}, status_code=422)
 
 
-for r in [auth.router, admin.router, intel.router, soc.router, detection.router, operations.router, platform.router]:
+for r in [auth.router, admin.router, intel.router, soc.router, detection.router, operations.router, platform.router, tenants.router]:
     app.include_router(r, prefix="/api")
 
 
@@ -256,7 +258,7 @@ async def websocket(ws: WebSocket):
     if user.must_change_password:
         await ws.close(code=4403, reason="password change required")
         return
-    q = hub.subscribe(perms)  # only topics these permissions allow
+    q = hub.subscribe(perms, user.tenant_id)  # only this organisation's messages, on topics these permissions allow
     metrics.ws(1)
     await ws.send_json({"topic": "system", "data": {"connected": True, "user": user.username}})
     try:
