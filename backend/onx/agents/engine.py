@@ -134,7 +134,7 @@ def run_agent(db: Session, agent_key: str, action_name: str, params: dict, launc
     t0 = time.time()
     try:
         ctx.step("start", f"{agent.name} executing {action_name}", {"params": params, "effective_permissions": sorted(effective)})
-        run.output = agent.actions[action_name](ctx, params) or {}
+        run.output = json.loads(json.dumps(agent.actions[action_name](ctx, params) or {}, default=str))
         run.status = "succeeded"
         ctx.step("done", "completed")
     except AgentDenied as e:

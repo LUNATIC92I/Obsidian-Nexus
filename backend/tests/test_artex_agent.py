@@ -127,3 +127,12 @@ def test_save_false_writes_nothing(client, make_user):
     out = _run(client, analyst, {"save": False, "use_llm": False})["output"]
     assert out["saved_as"] == "not saved"
     assert len(client.get("/api/detection/rules", headers=analyst).json()) == before
+
+
+def test_agent_output_with_dates_is_stored(client, admin, monkeypatch):
+    # hunting findings carry datetimes; storing the run output must not fail on them
+    from datetime import UTC, datetime
+    monkeypatch.setitem(engine.AGENTS["threat_hunter"].actions, "dated", lambda ctx, p: {"first_seen": datetime(2026, 11, 20, tzinfo=UTC)})
+    r = client.post("/api/agents/threat_hunter/run", headers=admin, json={"action": "dated", "background": False}).json()
+    assert r["status"] == "succeeded", r
+    assert r["output"]["first_seen"].startswith("2026-11-20")
