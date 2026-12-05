@@ -1,0 +1,124 @@
+{{- if eq .Values.redis.mode "sentinel" }}
+{{- $name := include "onx.redisName" . -}}
+{{- $r := .Values.redis.internal }}
+{{- $s := .Values.redis.sentinel }}
+{{- if lt (int $s.replicas) 3 }}{{ fail "redis.sentinel.replicas must be at least 3: a failover needs a majority of sentinels" }}{{ end }}
+{{- if or (lt (int $s.quorum) 2) (gt (int $s.quorum) (int $s.replicas)) }}{{ fail "redis.sentinel.quorum must be between 2 and redis.sentinel.replicas" }}{{ end }}
+# Redis with Sentinel: one server and one sentinel per pod. Pod 0 starts as primary; after a failover a restarted
+# pod asks the sentinels for the current primary and joins it as a replica (files/redis-ha.sh).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-scripts
+  labels: {{- include "onx.labels" . | nindent 4 }}
+data:
+  redis-ha.sh: |-
+{{ .Files.Get "files/redis-ha.sh" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-headless
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true   # peers must resolve each other while starting
+  selector: {{- include "onx.selector" (list . "redis") | nindent 4 }}
+  ports:
+    - { port: 6379, targetPort: redis, name: redis }
+    - { port: 26379, targetPort: sentinel, name: sentinel }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  serviceName: {{ $name }}-headless
+  replicas: {{ $s.replicas }}
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels: {{- include "onx.selector" (list . "redis") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "onx.selector" (list . "redis") | nindent 8 }}
+      annotations:
+        checksum/scripts: {{ .Files.Get "files/redis-ha.sh" | sha256sum }}
+    spec:
+      {{- include "onx.podSecurity" 999 | nindent 6 }}
+      affinity:
+        podAntiAffinity:
+          {{- if eq $s.podAntiAffinity "required" }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {{- include "onx.selector" (list . "redis") | nindent 18 }}
+          {{- else }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {{- include "onx.selector" (list . "redis") | nindent 20 }}
+          {{- end }}
+      containers:
+        {{- range $role := list "server" "sentinel" }}
+        - name: {{ ternary "redis" "sentinel" (eq $role "server") }}
+          image: {{ $r.image }}
+          command: ["sh", "/scripts/redis-ha.sh", {{ $role | quote }}]
+          env:
+            - { name: SET_NAME, value: {{ $name | quote }} }
+            - { name: DOMAIN, value: {{ printf "%s-headless.%s.svc.%s" $name $.Release.Namespace $.Values.clusterDomain | quote }} }
+            - { name: REPLICAS, value: {{ $s.replicas | quote }} }
+            - { name: MASTER_NAME, value: {{ $s.masterName | quote }} }
+            - { name: QUORUM, value: {{ $s.quorum | quote }} }
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $name }}, key: password } }
+          {{- if eq $role "server" }}
+          ports: [{ containerPort: 6379, name: redis }]
+          readinessProbe:
+            exec: { command: ["sh", "-c", "redis-cli --no-auth-warning -a \"$REDIS_PASSWORD\" ping | grep -q PONG"] }
+            periodSeconds: 5
+          resources: {{- toYaml $r.resources | nindent 12 }}
+          {{- else }}
+          ports: [{ containerPort: 26379, name: sentinel }]
+          readinessProbe:
+            exec: { command: ["sh", "-c", "redis-cli --no-auth-warning -a \"$REDIS_PASSWORD\" -p 26379 ping | grep -q PONG"] }
+            periodSeconds: 5
+          resources: {{- toYaml $s.resources | nindent 12 }}
+          {{- end }}
+          {{- include "onx.containerSecurity" $ | nindent 10 }}
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            {{- if eq $role "server" }}
+            - { name: data, mountPath: /data }
+            {{- else }}
+            - { name: sentinel, mountPath: /sentinel }
+            {{- end }}
+        {{- end }}
+      volumes:
+        - { name: scripts, configMap: { name: {{ $name }}-scripts } }
+        - { name: sentinel, emptyDir: { sizeLimit: 16Mi } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $r.storage.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: { requests: { storage: {{ $r.storage.size }} } }
+{{- if .Values.highAvailability.podDisruptionBudgets }}
+---
+# drains take down one Redis pod at a time: the sentinels keep a majority and fail over if it was the primary
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "onx.selector" (list . "redis") | nindent 6 }}
+{{- end }}
+{{- end }}

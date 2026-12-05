@@ -12,6 +12,9 @@ postgresql:
       destinationPath: s3://onx-backups/postgresql
       endpointURL: https://s3.example.org
       credentialsSecret: onx-backup-s3
+redis:
+  mode: sentinel
+  sentinel: { podAntiAffinity: required }
 monitoring:
   serviceMonitor: true
   podMonitor: true

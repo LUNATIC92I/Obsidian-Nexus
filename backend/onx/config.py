@@ -40,7 +40,11 @@ class Settings:
     s3_bucket: str = field(default_factory=lambda: _env("S3_BUCKET", "onx"))
     s3_access_key: str | None = field(default_factory=lambda: _env("S3_ACCESS_KEY"))
     s3_secret_key: str | None = field(default_factory=lambda: _env("S3_SECRET_KEY"))
-    sandbox: str = field(default_factory=lambda: _env("SANDBOX", "docker"))  # docker | local | disabled
+    sandbox: str = field(default_factory=lambda: _env("SANDBOX", "docker"))  # docker | kubernetes | local | disabled
+    # kubernetes sandbox: each run is a Job in this namespace (default: the worker's own namespace)
+    k8s_sandbox_namespace: str | None = field(default_factory=lambda: _env("K8S_SANDBOX_NAMESPACE"))
+    k8s_api_url: str = field(default_factory=lambda: _env("K8S_API_URL", "https://kubernetes.default.svc"))
+    k8s_runtime_class: str | None = field(default_factory=lambda: _env("K8S_SANDBOX_RUNTIME_CLASS"))  # e.g. gvisor
     sandbox_network: str | None = field(default_factory=lambda: _env("SANDBOX_NETWORK"))  # docker network for tool containers
     # network for passive recon tools (subfinder, amass): needs Internet egress, never the scan segment's targets
     sandbox_recon_network: str | None = field(default_factory=lambda: _env("SANDBOX_RECON_NETWORK"))
@@ -133,7 +137,9 @@ def production_problems(s: Settings) -> list[str]:
     if s.load_demo_data:
         out.append("ONX_LOAD_DEMO_DATA is true; demonstration records must not mix with production data (use ONX_ENV=demo)")
     if s.sandbox == "local":
-        out.append("ONX_SANDBOX=local runs tools on the host without isolation; use docker or disabled")
+        out.append("ONX_SANDBOX=local runs tools on the host without isolation; use docker, kubernetes or disabled")
+    if s.sandbox not in ("docker", "kubernetes", "local", "disabled"):
+        out.append(f"ONX_SANDBOX={s.sandbox} is not a sandbox mode (docker, kubernetes, local or disabled)")
     if s.oidc_redirect_uri and not s.oidc_redirect_uri.startswith("https://"):
         out.append("ONX_OIDC_REDIRECT_URI must use https")
     if s.saml_acs_url and not s.saml_acs_url.startswith("https://"):

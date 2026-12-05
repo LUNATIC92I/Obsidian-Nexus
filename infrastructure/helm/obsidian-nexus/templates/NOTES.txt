@@ -22,4 +22,14 @@ the api log at first start:
   kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "onx.fullname" . }}-api | grep "Initial admin password"
 The password must be changed at first sign-in.
 
-Tool execution is disabled on Kubernetes. Run scans from a dedicated host with docker-compose.sandbox.yml.
+{{- if eq .Values.sandbox.mode "kubernetes" }}
+Tool runs: Kubernetes Jobs in namespace {{ include "onx.sandboxNamespace" . }}. Scan tools reach only {{ join ", " .Values.sandbox.scanCIDRs }}.
+Nuclei needs the PersistentVolumeClaim onx-nuclei-templates in that namespace.
+{{- else }}
+Tool execution is disabled (sandbox.mode=disabled): requests are checked and recorded, nothing runs.
+{{- end }}
+{{- if eq .Values.redis.mode "sentinel" }}
+
+Redis: {{ .Values.redis.sentinel.replicas }} servers with Sentinel; check the primary with
+  kubectl -n {{ .Release.Namespace }} exec {{ include "onx.redisName" . }}-0 -c sentinel -- sh -c 'redis-cli -a "$REDIS_PASSWORD" -p 26379 SENTINEL get-master-addr-by-name {{ .Values.redis.sentinel.masterName }}'
+{{- end }}

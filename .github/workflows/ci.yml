@@ -168,6 +168,8 @@ jobs:
         run: |
           kubectl kustomize infrastructure/kubernetes > rendered.yaml
           docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.31.0 - < rendered.yaml
+      - name: Redis Sentinel failover (chart script)
+        run: infrastructure/helm/obsidian-nexus/ci/test-redis-ha.sh
       - uses: azure/setup-helm@v4
         with: { version: v3.16.3 }
       - name: Lint, render and validate the Helm chart
@@ -179,11 +181,15 @@ jobs:
           # invalid values must be refused
           # high availability, continuous backup and monitoring together
           helm template onx "$chart" -n onx -f "$chart/ci/high-availability.yaml" > chart-ha.yaml
+          # tool runs as Kubernetes Jobs
+          helm template onx "$chart" -n onx -f "$chart/ci/kubernetes-sandbox.yaml" > chart-sandbox.yaml
           for bad in "postgresql.mode=external" "config.ONX_SANDBOX=docker" "redis.mode=none" "api.replicas=6" "config.ONX_METRICS_TOKEN=x" \
-                     "postgresql.cloudnativepg.backup.enabled=true" "postgresql.cloudnativepg.synchronousReplicas=3" "api.autoscaling.enabled=true"; do
+                     "postgresql.cloudnativepg.backup.enabled=true" "postgresql.cloudnativepg.synchronousReplicas=3" "api.autoscaling.enabled=true" \
+                     "sandbox.mode=docker" "sandbox.mode=kubernetes" "redis.mode=sentinel,redis.sentinel.replicas=2" \
+                     "redis.mode=sentinel,redis.sentinel.quorum=4"; do
             if helm template onx "$chart" --set "$bad" > /dev/null 2>&1; then echo "accepted invalid value $bad"; exit 1; fi
           done
-          for f in chart-default.yaml chart-external.yaml chart-ha.yaml; do
+          for f in chart-default.yaml chart-external.yaml chart-ha.yaml chart-sandbox.yaml; do
             docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.31.0 \
               -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' - < "$f"

@@ -31,9 +31,23 @@ app.kubernetes.io/component: {{ index . 1 }}
 
 {{- define "onx.pgCluster" -}}{{ include "onx.fullname" . }}-pg{{- end -}}
 {{- define "onx.redisName" -}}{{ include "onx.fullname" . }}-redis{{- end -}}
+{{- define "onx.sentinelHosts" -}}
+{{- $name := include "onx.redisName" . -}}
+{{- $hosts := list -}}
+{{- range $i := until (int .Values.redis.sentinel.replicas) -}}
+{{- $hosts = append $hosts (printf "%s-%d.%s-headless.%s.svc.%s:26379" $name $i $name $.Release.Namespace $.Values.clusterDomain) -}}
+{{- end -}}
+{{- join "," $hosts -}}
+{{- end -}}
+
+{{- define "onx.sandboxNamespace" -}}{{ default .Release.Namespace .Values.sandbox.namespace }}{{- end -}}
 
 {{- define "onx.podSecurity" -}}
 automountServiceAccountToken: false
+{{ include "onx.podSecurityContext" . }}
+{{- end -}}
+
+{{- define "onx.podSecurityContext" -}}
 securityContext:
   runAsNonRoot: true
   runAsUser: {{ . }}
@@ -63,6 +77,11 @@ env:
     valueFrom: { secretKeyRef: { name: {{ include "onx.redisName" . }}, key: password } }
   - name: ONX_REDIS_URL
     value: "redis://:$(ONX_REDIS_PASSWORD)@{{ include "onx.redisName" . }}:6379/0"
+{{- else if eq .Values.redis.mode "sentinel" }}
+  - name: ONX_REDIS_PASSWORD
+    valueFrom: { secretKeyRef: { name: {{ include "onx.redisName" . }}, key: password } }
+  - name: ONX_REDIS_URL   # the clients ask the sentinels for the current primary
+    value: "redis+sentinel://:$(ONX_REDIS_PASSWORD)@{{ include "onx.sentinelHosts" . }}/{{ .Values.redis.sentinel.masterName }}/0"
 {{- end }}
   - { name: ONX_STORAGE_PATH, value: /app/data/objects }
 {{- end -}}

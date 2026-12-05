@@ -215,8 +215,8 @@ def ready():
         checks["database"] = "failed"
     if get_settings().redis_url:
         try:
-            import redis
-            redis.Redis.from_url(get_settings().redis_url, socket_timeout=2).ping()
+            from onx.core import redisconn
+            redisconn.client(socket_timeout=2, socket_connect_timeout=2).ping()
             checks["redis"] = "ok"
         except Exception:
             log.exception("readiness: redis check failed")

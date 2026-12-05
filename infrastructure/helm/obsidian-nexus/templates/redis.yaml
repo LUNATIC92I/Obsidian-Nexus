@@ -1,4 +1,4 @@
-{{- if eq .Values.redis.mode "internal" }}
+{{- if has .Values.redis.mode (list "internal" "sentinel") }}
 {{- $name := include "onx.redisName" . -}}
 {{- $old := (lookup "v1" "Secret" .Release.Namespace $name).data | default dict -}}
 {{- $r := .Values.redis.internal }}
@@ -10,6 +10,10 @@ metadata:
 type: Opaque
 data:
   password: {{ get $old "password" | default (randAlphaNum 32 | b64enc) | quote }}
+{{- end }}
+{{- if eq .Values.redis.mode "internal" }}
+{{- $name := include "onx.redisName" . -}}
+{{- $r := .Values.redis.internal }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet

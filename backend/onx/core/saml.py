@@ -267,8 +267,8 @@ def _remember(assertion_id: str, until: datetime) -> None:
     ttl = max(int((until - _now()).total_seconds()) + int(SKEW.total_seconds()), 60)
     url = get_settings().redis_url
     if url:
-        import redis
-        if not redis.Redis.from_url(url, socket_timeout=2).set(f"onx:saml:seen:{assertion_id}", 1, nx=True, ex=ttl):
+        from onx.core import redisconn
+        if not redisconn.client(url, socket_timeout=2, socket_connect_timeout=2).set(f"onx:saml:seen:{assertion_id}", 1, nx=True, ex=ttl):
             raise SamlError("this sign-in response was already used")
         return
     now = time.time()

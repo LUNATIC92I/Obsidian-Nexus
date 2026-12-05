@@ -1,9 +1,11 @@
 """Isolated execution of tool argv lists.
 
-docker  : `docker run --rm` with dropped capabilities, read-only rootfs, CPU/memory/pids limits, no host mounts
-          (except a private scratch dir when the tool writes reports), non-root user where the image allows.
-local   : direct subprocess (lab use only, opt-in with ONX_SANDBOX=local).
-disabled: refuse every execution.
+docker    : `docker run --rm` with dropped capabilities, read-only rootfs, CPU/memory/pids limits, no host mounts
+            (except a private scratch dir when the tool writes reports), non-root user where the image allows.
+kubernetes: one Kubernetes Job per run (onx.tools.kubejob), with the same restrictions; the namespace's
+            NetworkPolicies decide what the tool can reach.
+local     : direct subprocess (lab use only, opt-in with ONX_SANDBOX=local).
+disabled  : refuse every execution.
 """
 from __future__ import annotations
 
@@ -33,7 +35,11 @@ class ExecResult:
 def available() -> dict:
     s = get_settings()
     docker = shutil.which("docker") is not None
-    return {"mode": s.sandbox, "docker_cli": docker, "local_binaries": {}}
+    out = {"mode": s.sandbox, "docker_cli": docker, "local_binaries": {}}
+    if s.sandbox == "kubernetes":
+        from onx.tools import kubejob
+        out["kubernetes_namespace"] = kubejob.namespace()
+    return out
 
 
 def run(tool: Tool, argv: list[str], timeout: int | None = None) -> ExecResult:
@@ -42,6 +48,9 @@ def run(tool: Tool, argv: list[str], timeout: int | None = None) -> ExecResult:
     mode = s.sandbox
     if mode == "disabled":
         raise RuntimeError("tool execution is disabled (ONX_SANDBOX=disabled)")
+    if mode == "kubernetes":
+        from onx.tools import kubejob
+        return kubejob.run(tool, argv, timeout)
     workdir = Path(tempfile.mkdtemp(prefix="onx-tool-"))
     try:
         if mode == "docker":

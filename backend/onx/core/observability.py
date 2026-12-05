@@ -193,8 +193,8 @@ def dependencies() -> dict[str, bool]:
     out: dict[str, bool] = {}
     if s.redis_url:
         try:
-            import redis
-            out["redis"] = bool(redis.Redis.from_url(s.redis_url, socket_timeout=2, socket_connect_timeout=2).ping())
+            from onx.core import redisconn
+            out["redis"] = bool(redisconn.client(s.redis_url, socket_timeout=2, socket_connect_timeout=2).ping())
         except Exception:
             out["redis"] = False
     from onx.soc import eventstore

@@ -15,9 +15,9 @@ export default function Tools() {
     <div>
       <PageHeader title="Tool Registry" subtitle="Security tools the platform can run, HexStrike-style, through a single gateway: fixed argv templates (no shell), validated parameters, scope and ROE checks, sandboxed containers and full command logging." />
       {reg.data && <div className="mb-4"><Note tone={reg.data.sandbox.mode === 'disabled' ? 'orange' : 'blue'}>
-        Sandbox mode: <b>{reg.data.sandbox.mode}</b>{reg.data.sandbox.mode === 'docker' ? ' (containers with all capabilities dropped, read-only root, memory, CPU and PID limits)' : ''}.
+        Sandbox mode: <b>{reg.data.sandbox.mode}</b>{reg.data.sandbox.mode === 'docker' ? ' (containers with all capabilities dropped, read-only root, memory, CPU and PID limits)' : ''}{reg.data.sandbox.mode === 'kubernetes' ? ' (one Kubernetes Job per run: all capabilities dropped, read-only root, CPU and memory limits, network policies per tool type)' : ''}.
         {reg.data.sandbox.mode === 'disabled' && ' Executions are validated and recorded but not run. Set ONX_SANDBOX=docker on a host with Docker to run tools.'}
-        {' '}Docker CLI on API host: {reg.data.sandbox.docker_cli ? 'available' : 'not found'}.
+        {reg.data.sandbox.mode === 'docker' && <>{' '}Docker CLI on API host: {reg.data.sandbox.docker_cli ? 'available' : 'not found'}.</>}
       </Note></div>}
       <Tabs value={tab} onChange={setTab} tabs={[{ key: 'registry', label: 'Registry' }, ...(can('tools:execute') ? [{ key: 'run' as const, label: 'Request execution' }] : []), { key: 'history', label: 'Command log' }]} />
       <ErrorBox error={reg.error} />

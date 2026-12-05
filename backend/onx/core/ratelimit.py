@@ -19,8 +19,8 @@ class RateLimiter:
         url = get_settings().redis_url
         if url:
             try:
-                import redis
-                self._redis = redis.Redis.from_url(url, socket_timeout=0.5)
+                from onx.core import redisconn
+                self._redis = redisconn.client(url, socket_timeout=0.5, socket_connect_timeout=0.5)
                 self._redis.ping()
             except Exception:
                 self._redis = None

@@ -6,14 +6,13 @@ services can be external or created with the release:
 | Service | `external` | Created by the chart |
 |---|---|---|
 | PostgreSQL | `ONX_DATABASE_URL` in the Secret | `postgresql.mode: cloudnativepg`: a CloudNativePG `Cluster` (the operator must be installed). The api and worker read the connection URI from the Secret the operator generates |
-| Redis | `ONX_REDIS_URL` in the Secret | `redis.mode: internal`: one Redis with an append-only file on a volume and a generated password |
+| Redis | `ONX_REDIS_URL` in the Secret (`redis://` or `redis+sentinel://`) | `redis.mode: internal`: one Redis with an append-only file on a volume and a generated password. `redis.mode: sentinel`: three Redis servers with Sentinel and automatic failover |
 | OpenSearch | `opensearch.url` | Not created. `opensearch.enabled: false` stores events in PostgreSQL only |
 | Object storage | `storage.backend: s3` (use object lock) | `storage.backend: local`: a ReadWriteMany volume shared by api and worker |
 
 Schema migrations run when the API starts, under a PostgreSQL advisory lock, so several replicas
-can start together. The tool sandbox is not available on Kubernetes: the chart sets
-`ONX_SANDBOX=disabled` and refuses an override. Run scans from a dedicated host with
-`docker-compose.sandbox.yml`.
+can start together. Tool execution is off by default (`sandbox.mode: disabled`); `sandbox.mode:
+kubernetes` runs each tool as a Job (see "Tool sandbox" below).
 
 ## Install
 
@@ -43,7 +42,9 @@ unreadable. Keep a copy of it outside the cluster.
 * `postgresql.mode`, `redis.mode` and `storage.backend` must be one of the documented values.
 * External PostgreSQL or Redis needs its URL in `secrets.values` or an existing Secret.
 * `config` takes non-secret `ONX_*` settings only; secret keys (including `ONX_METRICS_TOKEN`) and
-  `ONX_SANDBOX` are refused.
+  `ONX_SANDBOX` (chosen with `sandbox.mode`) are refused.
+* `sandbox.mode` is `disabled` or `kubernetes`; `kubernetes` needs `sandbox.scanCIDRs`.
+* `redis.sentinel.replicas` is at least 3 and `redis.sentinel.quorum` between 2 and the replicas.
 * The database connections the api and worker pools can open (`api.replicas`, or
   `api.autoscaling.maxReplicas` when autoscaling, x 2 x `api.dbPoolSize`,
   plus `worker.replicas` x `worker.processes` x (`worker.threads` + 3)) must stay 10 under
@@ -61,8 +62,39 @@ unreadable. Keep a copy of it outside the cluster.
   `preferred` or `required`) and unsupervised switchover during upgrades. With
   `synchronousReplicas: 1`, each commit waits for one replica, so a failover loses no committed
   transaction.
-* **Redis.** The internal Redis is a single pod with a persistent volume: background jobs pause while
-  it restarts. Use `redis.mode=external` with a managed, replicated Redis to avoid that.
+* **Redis.** `redis.mode: internal` is a single pod with a persistent volume: background jobs pause
+  while it restarts. `redis.mode: sentinel` runs three pods, each with a Redis server and a sentinel
+  (`files/redis-ha.sh`). Pod 0 starts as primary, the others replicate it. When the primary is lost,
+  the sentinels promote a replica after 5 seconds without answer; the api and worker ask the
+  sentinels for the current primary (`ONX_REDIS_URL=redis+sentinel://...`) and resume, and a
+  restarted pod joins the new primary as a replica. `ci/test-redis-ha.sh` checks this with real
+  Redis servers (failover in about 6 seconds, data kept, old primary rejoins). Replication is
+  asynchronous: writes acknowledged in the last instant before a failover can be lost. A managed
+  Redis with Sentinel or a cloud service can be used instead with `redis.mode: external`.
+
+## Tool sandbox
+
+`sandbox.mode: kubernetes` makes the worker run each tool execution as a Kubernetes Job in
+`sandbox.namespace` (the release namespace by default). Every run has still passed the ToolGateway:
+permission, engagement scope and rules of engagement, and approval for high impact.
+
+* The worker gets a service account bound to a Role in the sandbox namespace only: create, get and
+  delete Jobs, list and get Pods, read Pod logs.
+* Tool pods have no service account token, RuntimeDefault seccomp, every capability dropped, no
+  privilege escalation, a read-only root filesystem with small temporary volumes, CPU and memory
+  limits, and `activeDeadlineSeconds` at the tool time limit. `sandbox.runtimeClassName` (gVisor,
+  Kata) adds a sandboxed runtime.
+* NetworkPolicies: nothing reaches tool pods; scan tools (nmap, nuclei, httpx, ZAP, sslscan) reach
+  only `sandbox.scanCIDRs` and DNS; passive recon tools (subfinder, amass) reach the Internet
+  except `sandbox.privateCIDRs`. A CNI that enforces NetworkPolicies (Calico, Cilium) is required.
+* The tool images run as root (with no capabilities): the sandbox namespace needs the Pod Security
+  level `baseline`, not `restricted`. They must provide `/bin/sh`.
+* Nuclei reads its templates from a PersistentVolumeClaim named `onx-nuclei-templates` in the
+  sandbox namespace; create it and fill it with the template set.
+
+The Job lifecycle is covered by tests against a recorded Kubernetes API (`backend/tests/test_kubejob.py`)
+and the generated Job is validated against the Kubernetes 1.31 schema; it has not been run on a live
+cluster from this repository's CI.
 
 ## Continuous backup and point-in-time recovery
 

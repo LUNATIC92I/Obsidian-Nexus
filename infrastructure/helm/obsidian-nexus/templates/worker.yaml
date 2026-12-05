@@ -20,7 +20,13 @@ spec:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       {{- include "onx.spread" (list . "worker") | nindent 6 }}
+      {{- if eq .Values.sandbox.mode "kubernetes" }}
+      serviceAccountName: {{ include "onx.fullname" . }}-worker
+      automountServiceAccountToken: true   # the worker creates the tool Jobs (Role in templates/sandbox.yaml)
+      {{- include "onx.podSecurityContext" 10001 | nindent 6 }}
+      {{- else }}
       {{- include "onx.podSecurity" 10001 | nindent 6 }}
+      {{- end }}
       {{- with .Values.image.pullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}

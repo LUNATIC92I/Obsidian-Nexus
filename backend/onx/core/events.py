@@ -66,8 +66,8 @@ class EventHub:
             self._redis_checked = True
             url = get_settings().redis_url
             if url:
-                import redis
-                self._redis = redis.Redis.from_url(url, socket_timeout=2, socket_connect_timeout=2)
+                from onx.core import redisconn
+                self._redis = redisconn.client(url, socket_timeout=2, socket_connect_timeout=2)
         return self._redis
 
     def publish(self, topic: str, data: Any, tenant: int | None = None) -> None:
@@ -119,11 +119,11 @@ class EventHub:
         self._stop.set()
 
     def _relay(self) -> None:
-        import redis
+        from onx.core import redisconn
         backoff = 1.0
         while not self._stop.is_set():
             try:
-                client = redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=5)
+                client = redisconn.client(socket_connect_timeout=5)
                 ps = client.pubsub(ignore_subscribe_messages=True)
                 ps.subscribe(CHANNEL)
                 backoff = 1.0

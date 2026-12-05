@@ -90,15 +90,26 @@ postgresql:
       limits: { cpu: "2", memory: 2Gi }
 
 redis:
-  # external: ONX_REDIS_URL comes from the Secret. internal: a single Redis with persistence and a
-  # generated password (kept across upgrades).
+  # external: ONX_REDIS_URL comes from the Secret (redis://... or redis+sentinel://...).
+  # internal: a single Redis with persistence and a generated password (kept across upgrades).
+  # sentinel: three Redis servers with Sentinel; the primary is replaced automatically when lost (about 5 to 10 s).
   mode: internal
-  internal:
+  internal:                      # image, storage and resources of each Redis server (internal and sentinel modes)
     image: redis:7-alpine
     storage: { size: 2Gi, storageClass: "" }
     resources:
       requests: { cpu: 50m, memory: 128Mi }
       limits: { cpu: "1", memory: 512Mi }
+  sentinel:
+    replicas: 3                  # pods, each with one Redis server and one sentinel
+    quorum: 2                    # sentinels that must agree the primary is down
+    masterName: onx
+    podAntiAffinity: preferred   # required: never two Redis pods on one node
+    resources:
+      requests: { cpu: 20m, memory: 32Mi }
+      limits: { cpu: 200m, memory: 64Mi }
+
+clusterDomain: cluster.local     # DNS domain of the cluster (Redis Sentinel peers use fully qualified pod names)
 
 opensearch:
   enabled: true                 # false: events are stored in PostgreSQL only (ONX_EVENT_STORE=sql)
@@ -128,6 +139,19 @@ monitoring:
   prometheusRule: false          # alert rules
   prometheusNamespace: monitoring   # allowed through the NetworkPolicy to scrape
   labels: {}                     # extra labels your Prometheus selects on, e.g. release: kube-prometheus-stack
+
+# Tool execution (nmap, nuclei, ...). disabled: requests are checked and recorded, nothing runs.
+# kubernetes: each run is a Job in sandbox.namespace, created by the worker's service account (Role limited to Jobs,
+# Pods and Pod logs there). The namespace's Pod Security level must be "baseline": tool images run as root, with
+# every capability dropped. Nuclei needs a PersistentVolumeClaim named onx-nuclei-templates with the template set.
+sandbox:
+  mode: disabled
+  namespace: ""              # default: the release namespace; another namespace must exist already
+  runtimeClassName: ""       # e.g. gvisor or kata, to run tools in a sandboxed runtime
+  scanCIDRs: []              # the only networks scan tools reach, e.g. [10.50.0.0/24]: the lab or the engagement scope
+  # passive recon tools (subfinder, amass) query third-party sources on the Internet, never private ranges
+  reconEgress: true
+  privateCIDRs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
 
 networkPolicy:
   enabled: true

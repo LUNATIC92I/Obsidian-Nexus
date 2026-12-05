@@ -1,0 +1,98 @@
+{{- if eq .Values.sandbox.mode "kubernetes" }}
+{{- $ns := include "onx.sandboxNamespace" . }}
+{{- $s := .Values.sandbox }}
+# The worker's identity for tool Jobs: it can manage Jobs and read their Pods and logs in the sandbox namespace only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "onx.fullname" . }}-worker
+  labels: {{- include "onx.labels" . | nindent 4 }}
+automountServiceAccountToken: false   # mounted only into the worker pods
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "onx.fullname" . }}-tool-runner
+  namespace: {{ $ns }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, get]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "onx.fullname" . }}-tool-runner
+  namespace: {{ $ns }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ include "onx.fullname" . }}-tool-runner }
+subjects:
+  - { kind: ServiceAccount, name: {{ include "onx.fullname" . }}-worker, namespace: {{ .Release.Namespace }} }
+---
+# Tool pods: nothing reaches them, and they reach nothing but what the policies below allow.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "onx.fullname" . }}-tools-deny
+  namespace: {{ $ns }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { onx.io/sandbox: "true" } }
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "onx.fullname" . }}-tools-dns
+  namespace: {{ $ns }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { onx.io/sandbox: "true" } }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+---
+# active tools (nmap, nuclei, httpx, zap, sslscan): the lab or scope networks only
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "onx.fullname" . }}-tools-scan
+  namespace: {{ $ns }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { onx.io/sandbox: "true", onx.io/network: scan } }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range $s.scanCIDRs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+{{- if $s.reconEgress }}
+---
+# passive recon tools (subfinder, amass): public Internet sources, no private range
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "onx.fullname" . }}-tools-recon
+  namespace: {{ $ns }}
+  labels: {{- include "onx.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { onx.io/sandbox: "true", onx.io/network: recon } }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{- toYaml $s.privateCIDRs | nindent 14 }}
+{{- end }}
+{{- end }}

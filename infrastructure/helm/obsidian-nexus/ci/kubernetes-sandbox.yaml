@@ -1,0 +1,6 @@
+# Tool runs as Kubernetes Jobs in a dedicated namespace, scan tools limited to one lab network.
+sandbox:
+  mode: kubernetes
+  namespace: onx-sandbox
+  runtimeClassName: gvisor
+  scanCIDRs: [10.50.0.0/24]
