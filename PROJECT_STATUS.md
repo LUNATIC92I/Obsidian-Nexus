@@ -50,8 +50,17 @@ Last update: 2026-12-05. Version 1.0.0.
   HexStrike server, and run PentAGI flows (`pentagi_flow`), after the same checks.
   A run is marked succeeded only when the tool exits normally and its result can be read.
 * Forensics and malware: evidence intake with SHA-256 and chain of custody, static analysis, optional YARA.
-* Agents: 11 agents whose permissions are intersected with the launching user's. Mission
+* Agents: 12 agents whose permissions are intersected with the launching user's. Mission
   orchestrator with assisted, supervised and autonomous modes, facts versus hypotheses, token budget.
+* Detection engineering agent: proposes 13 draft Sigma rules for the behaviours Microsoft reported
+  for ARTEX (web shells, command bursts, database-written scripts, credential file reads,
+  webhook.site, default user agents, request bursts, reverse shells, Kerberoasting, DCSync, password
+  spray). Each rule is validated, must match its positive samples and none of its negative samples
+  or of the lab set, and is checked against stored telemetry. A configured model may add up to 5
+  rules, kept only when they pass the same checks and cite an ARTEX technique; they are tagged
+  `model-generated`. Every proposal is saved as a draft: a person runs the lab test and a holder of
+  `detection:approve` promotes it. The run reports ATT&CK coverage and the behaviours that need
+  telemetry ONX does not ingest (Entra ID service principal sign-ins and audit logs).
 * Automation: React Flow workflow editor and execution engine with approval steps.
 * Reports: 8 types (SOC daily, threat hunting, threat intel, vulnerability assessment, pentest,
   incident response, forensics, executive) in PDF, DOCX, CSV, JSON and HTML.

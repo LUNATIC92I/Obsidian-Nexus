@@ -261,7 +261,7 @@ def _eval(node, event: dict, det: dict) -> bool:
     raise SigmaError(op)
 
 
-_AGG = re.compile(r"count\(\s*([\w.]*)\s*\)\s*(?:by\s+([\w.]+))?\s*(>=|>|<=|<|==)\s*(\d+)", re.I)
+_AGG = re.compile(r"count\(\s*([\w.-]*)\s*\)\s*(?:by\s+([\w.-]+))?\s*(>=|>|<=|<|==)\s*(\d+)", re.I)
 _TF = re.compile(r"^(\d+)([smhd])$")
 
 

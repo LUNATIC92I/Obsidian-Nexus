@@ -63,13 +63,21 @@ def _sigma_id(content: str) -> str | None:
 
 
 def lab_events_for_rule(rule) -> tuple[list[dict], list[str]]:
-    """Expected matches for a rule. Library rules use the explicit `expect` ground truth. Other rules expect the lab
+    """Expected matches for a rule. Library rules use the explicit `expect` ground truth; ARTEX proposals
+    (onx-artex-*) are tested on the lab set plus their own labelled samples. Other rules expect the lab
     events whose labels cover every ATT&CK technique of the rule (sub-techniques may match their parent), falling back
     to any overlap when no event covers the full set."""
     events = [{k: v for k, v in e.items() if k not in _HIDDEN} for e in LAB_EVENTS]
     sid = _sigma_id(getattr(rule, "content", "") or "")
     if sid and any(sid in e["expect"] for e in LAB_EVENTS):
         return events, [e["id"] for e in LAB_EVENTS if sid in e["expect"]]
+    if sid and sid.startswith("onx-artex-"):
+        # ARTEX proposals: their labelled samples added to the lab set; nothing in the lab set may match
+        from onx.detection import artex
+        prop = artex.by_id(sid)
+        if prop is not None:
+            extra, expected = artex.samples(prop)
+            return [*events, *extra], expected
     techniques = {t.upper() for t in (rule.mitre_techniques or [])}
 
     def labels(e: dict) -> set[str]:

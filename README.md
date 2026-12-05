@@ -12,7 +12,7 @@ products. See `documentation/01-research-and-feature-matrix.md`.
 
 | Path | Content |
 |---|---|
-| `backend/` | FastAPI API (`onx/`), Dramatiq worker, 11 agents, tool gateway, tests |
+| `backend/` | FastAPI API (`onx/`), Dramatiq worker, 12 agents, tool gateway, tests |
 | `frontend/` | React + TypeScript console, 24 pages |
 | `infrastructure/` | Nginx edge config, database SQL, Kubernetes manifests (Kustomize) and Helm chart |
 | `docker-compose.yml` | Full stack: PostgreSQL, Redis, OpenSearch, MinIO (S3), API, worker, frontend, Nginx |

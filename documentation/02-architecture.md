@@ -16,7 +16,7 @@
   │  scope & ROE guard · approvals · kill switch · task queue · event bus (WS)    │
   ├──────────────┬──────────────┬──────────────┬──────────────┬──────────────────┤
   │ INTELLIGENCE │ OPERATIONS   │ DETECTION    │ AGENT ENGINE │ PLATFORM         │
-  │ IOC, STIX,   │ SOC, alerts, │ Sigma eval,  │ 11 agents,   │ integrations,    │
+  │ IOC, STIX,   │ SOC, alerts, │ Sigma eval,  │ 12 agents,   │ integrations,    │
   │ MISP, KQL,   │ incidents,   │ Sigma→KQL,   │ tool gateway,│ reports (PDF,    │
   │ enrichment,  │ cases, vuln, │ hunting      │ missions,    │ DOCX, CSV, JSON, │
   │ geo          │ pentest, DF  │ analytics    │ LLM adapters │ HTML), workflows │

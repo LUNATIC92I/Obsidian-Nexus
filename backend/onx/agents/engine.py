@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from onx.config import get_settings
@@ -179,6 +179,9 @@ register(AgentDef("pentest_planning", "Pentest Planning Agent", "Builds the Pent
 register(AgentDef("report_generation", "Report Generation Agent", "Generates professional reports from platform data.",
                   _p("reports:read", "reports:write", "soc:read", "intel:read", "vulns:read", "hunting:read", "incidents:read",
                      "forensics:read", "pentest:read"), set()))
+register(AgentDef("detection_engineer", "Detection Engineering Agent",
+                  "Proposes draft Sigma rules for the behaviours of a threat profile (ARTEX), tests them and reports coverage gaps.",
+                  _p("detection:read", "detection:write", "detection:execute", "soc:read", "intel:read"), set(), max_steps=80))
 
 
 def _events(db: Session, days: int, limit: int = 50000) -> list[dict]:
@@ -514,3 +517,185 @@ def _report(ctx: AgentContext, p: dict) -> dict:
         ctx.db.commit()
     ctx.step("report", f"report #{rep.id} generated")
     return {"report_id": rep.id, "title": rep.title}
+
+
+# ------------------------------------------------------------------------------- detection engineering
+LLM_RULE_PROMPT = """You write Sigma detection rules for the ONX platform. Threat profile: ARTEX, an agentic AI penetration
+testing framework abused by threat actors (source: {source}). ATT&CK techniques in the report: {techniques}.
+Rules already proposed (do not repeat them): {existing}.
+ONX events have these fields: {fields}. Sigma field names map as: Image->process_name, ParentImage->parent_process,
+CommandLine->command_line, TargetFilename->file_path, User->user, Computer->host, SourceIp->src_ip, QueryName->domain,
+c-uri->url, ActionType->action; other fields are read from the raw record. Logsource categories: process_creation,
+file_event, network_connection, dns_query, authentication, ps_script. Supported: modifiers contains, startswith, endswith,
+re, all, cidr; conditions with and/or/not, 1 of/all of; aggregation "| count(field) by field > N" with detection.timeframe.
+Propose at most {n} additional rules for ARTEX behaviour that the existing rules miss. Only use behaviour stated in the
+report or standard detections of the listed techniques; never invent indicators (addresses, hashes, domains).
+Answer with JSON only: a list of objects with keys "sigma" (the YAML rule, tags with attack.tXXXX ids), "rationale",
+"positives" and "negatives" (lists of sample ONX events, each with an "id", "ts" ISO time and "category")."""
+
+
+def _parse_llm_rules(text: str) -> list[dict]:
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end <= start:
+        return []
+    try:
+        data = json.loads(text[start:end + 1])
+    except ValueError:
+        return []
+    return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
+
+
+def _sigma_id_of(content: str) -> str | None:
+    from onx.demo.lab import _sigma_id
+    return _sigma_id(content)
+
+
+def _save_rule(ctx: AgentContext, content: str, description: str, extra_tags: list[str]):
+    from onx.detection.sigma import parse_rule
+    from onx.models import DetectionRule
+    r = parse_rule(content)
+    row = DetectionRule(title=r.title[:255], description=description, content=content, status="draft",
+                        severity=r.level if r.level in {"low", "medium", "high", "critical", "informational"} else "medium",
+                        mitre_techniques=r.mitre, tags=sorted({*r.tags, "artex", "proposed-by-agent", *extra_tags}),
+                        author=f"agent:detection_engineer({ctx.launcher})"[:128], last_test={})
+    ctx.db.add(row)
+    ctx.db.flush()
+    return row
+
+
+@action("detection_engineer", "propose_artex")
+def _propose_artex(ctx: AgentContext, p: dict) -> dict:
+    """Propose draft detection rules for ARTEX behaviour. Rules are saved as drafts: a person runs the lab test and a
+    holder of detection:approve promotes them; the agent never enables a rule."""
+    ctx.require("detection:read")
+    from onx.demo.lab import _HIDDEN, LAB_EVENTS
+    from onx.detection import artex
+    from onx.detection.engine import EV_FIELDS, test_rule, validate
+    from onx.detection.sigma import parse_rule
+    from onx.models import DetectionRule
+
+    days = max(1, min(int(p.get("days", 7)), 90))
+    save = bool(p.get("save", True))
+    if save:
+        ctx.require("detection:write")
+    ctx.step("source", f"behaviour profile: {artex.SOURCE['publisher']}, {artex.SOURCE['published']}", artex.SOURCE)
+
+    rules = ctx.db.execute(select(DetectionRule)).scalars().all()
+    existing_ids = {sid for r in rules if (sid := _sigma_id_of(r.content or ""))}
+    active = [r for r in rules if r.status in {"test", "production"}]
+    covered_before = sorted({t for r in active for t in (r.mitre_techniques or []) if t in artex.ALL_TECHNIQUES})
+    ctx.step("coverage", f"{len(covered_before)}/{len(artex.ALL_TECHNIQUES)} ARTEX techniques covered by active rules",
+             {"covered": covered_before})
+
+    evs = _events(ctx.db, days)
+    by_cat = Counter(e["category"] for e in evs)
+    ctx.step("telemetry", f"{len(evs)} stored events over {days} day(s)", {"categories": dict(by_cat)})
+    lab = [{k: v for k, v in e.items() if k not in _HIDDEN} for e in LAB_EVENTS]
+
+    def check(content: str, pos: list[dict], neg: list[dict]) -> dict:
+        v = validate(content)
+        if not v.get("valid"):
+            return {"passed": False, "error": v.get("error", "invalid rule")}
+        res = artex.check_samples(content, pos, neg)
+        try:
+            lab_fp = test_rule(content, lab)["matched_event_ids"]
+            store = test_rule(content, evs)["matched_event_ids"] if evs else []
+        except Exception as e:
+            return {"passed": False, "error": f"{type(e).__name__}: {e}"}
+        return {**res, "passed": res["passed"] and not lab_fp, "lab_false_positives": lab_fp, "stored_matches": len(store)}
+
+    proposed, skipped, rejected = [], [], []
+    for prop in artex.proposals():
+        if prop.sigma_id in existing_ids:
+            skipped.append({"sigma_id": prop.sigma_id, "reason": "already in the rule set"})
+            continue
+        res = check(prop.sigma, prop.positives, prop.negatives)
+        telemetry = prop.category is None or by_cat.get(prop.category, 0) > 0
+        entry = {"sigma_id": prop.sigma_id, "title": prop.title, "level": prop.level, "techniques": prop.techniques,
+                 "basis": prop.basis, "why": prop.why, "telemetry_needed": prop.telemetry, "telemetry_present": telemetry,
+                 "false_positives": prop.false_positives, "sample_test": {k: res.get(k) for k in ("passed", "missed", "false_hits", "lab_false_positives", "error")},
+                 "lab_false_positives": res.get("lab_false_positives", []), "stored_matches": res.get("stored_matches", 0),
+                 "origin": "profile"}
+        if not res["passed"]:
+            rejected.append(entry)
+            ctx.step("rejected", f"{prop.sigma_id} failed its checks", entry["sample_test"])
+            continue
+        if save:
+            desc = (f"{prop.why}\n\nBasis: {'stated in the report' if prop.basis == 'report' else 'standard detection of a technique the report names'}. "
+                    f"Telemetry: {prop.telemetry}. Known false positives: {prop.false_positives}. "
+                    f"Proposed by the detection engineering agent; review, run the lab test, then promote.")
+            entry["rule_id"] = _save_rule(ctx, prop.sigma, desc, []).id
+        proposed.append(entry)
+        note = "" if telemetry else " (no matching telemetry stored yet)"
+        if entry["stored_matches"]:
+            note += f"; {entry['stored_matches']} stored event(s) match: review them"
+        ctx.step("proposed", f"{prop.sigma_id} {prop.title}{note}", {"techniques": prop.techniques, "basis": prop.basis})
+
+    # model proposals: only kept when they parse, cite an ARTEX technique and pass their own samples and the lab set
+    llm_out = {"requested": False}
+    if p.get("use_llm", True):
+        provider = get_provider()
+        n = max(0, min(int(p.get("max_llm_rules", 3)), 5))
+        if not provider.available():
+            llm_out = {"requested": True, "available": False, "note": "no model provider configured; profile rules only"}
+        elif n and ctx.tokens_used + 3000 <= ctx.token_budget:
+            prompt = LLM_RULE_PROMPT.format(source=artex.SOURCE["url"], techniques=", ".join(artex.ALL_TECHNIQUES),
+                                            existing=", ".join(sorted({*existing_ids, *(x["sigma_id"] for x in proposed)})),
+                                            fields=", ".join(EV_FIELDS), n=n)
+            kept, dropped = [], []
+            try:
+                c = provider.complete(SYSTEM_PROMPT, prompt, 3000)
+                ctx.tokens_used += c.tokens
+                ctx.run.tokens_used += c.tokens
+                ctx.run.llm_provider = f"{c.provider}:{c.model}"
+                ctx.step("llm", "model proposed rules (model-generated, verified below)", {"tokens": c.tokens})
+                for item in _parse_llm_rules(c.text)[:n]:
+                    content = str(item.get("sigma") or "")
+                    pos = [e for e in item.get("positives") or [] if isinstance(e, dict) and "id" in e]
+                    neg = [e for e in item.get("negatives") or [] if isinstance(e, dict) and "id" in e]
+                    for e in [*pos, *neg]:
+                        e["id"] = f"llm-{e['id']}"
+                    res = check(content, pos, neg)
+                    try:
+                        techniques = parse_rule(content).mitre
+                    except Exception:
+                        techniques = []
+                    title = validate(content).get("title") or "(unparsed)"
+                    if res["passed"] and not artex.mentions_artex(techniques):
+                        res = {**res, "passed": False, "error": "cites no ATT&CK technique from the ARTEX report"}
+                    rec = {"title": title, "techniques": techniques, "rationale": str(item.get("rationale") or "")[:1000],
+                           "origin": "model-generated", "sample_test": {k: res.get(k) for k in ("passed", "missed", "false_hits", "lab_false_positives", "error")},
+                           "stored_matches": res.get("stored_matches", 0)}
+                    if not res["passed"]:
+                        dropped.append(rec)
+                        ctx.step("rejected", f"model rule '{title}' failed its checks", rec["sample_test"])
+                        continue
+                    if save:
+                        rec["rule_id"] = _save_rule(ctx, content, f"Model-generated proposal, not verified by a person. {rec['rationale']}",
+                                                    ["model-generated"]).id
+                    kept.append(rec)
+                    ctx.step("proposed", f"model rule '{title}' passed its own samples", {"techniques": techniques})
+            except (LLMError, Exception) as e:
+                ctx.step("llm_error", f"model call failed: {e}")
+            llm_out = {"requested": True, "available": True, "kept": kept, "dropped": dropped}
+        else:
+            llm_out = {"requested": True, "available": True, "note": "token budget too small; skipped"}
+    if save:
+        ctx.db.commit()
+
+    pattern = "%artex%"
+    ioc_count = ctx.db.execute(select(func.count()).select_from(Indicator).where(
+        Indicator.threat_actor.ilike(pattern) | Indicator.campaign.ilike(pattern) | Indicator.malware_family.ilike(pattern))).scalar_one()
+    new_cov = {t for x in [*proposed, *(llm_out.get("kept") or [])] for t in x["techniques"] if t in artex.ALL_TECHNIQUES}
+    covered_after = sorted(set(covered_before) | new_cov)
+    uncovered = [t for t in artex.ALL_TECHNIQUES if t not in covered_after and t.split(".")[0] not in {c.split(".")[0] for c in covered_after}]
+    report = {"source": artex.SOURCE, "saved_as": "draft" if save else "not saved",
+              "proposed": proposed, "skipped": skipped, "rejected": rejected, "model": llm_out,
+              "coverage": {"techniques": len(artex.ALL_TECHNIQUES), "before": covered_before, "with_proposals": covered_after,
+                           "uncovered": uncovered},
+              "gaps": artex.GAPS, "artex_indicators": ioc_count,
+              "next_steps": "Review each draft, run its lab test (Detection > rule > Test), tune exclusions, then promote with detection:approve."}
+    ctx.fact("artex_detection_proposals", {"proposed": len(proposed), "uncovered": uncovered})
+    ctx.step("summary", f"{len(proposed)} rule(s) proposed, {len(skipped)} already present, {len(rejected)} rejected; "
+                        f"{len(covered_after)}/{len(artex.ALL_TECHNIQUES)} techniques covered with the proposals")
+    return report

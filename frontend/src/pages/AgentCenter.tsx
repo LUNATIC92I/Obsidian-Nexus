@@ -15,6 +15,7 @@ const PRESETS: Record<string, Record<string, unknown>> = {
   triage: { min_severity: 'high', create_incidents: false }, hunt: { days: 7, analytics: [] }, prioritize: { enrich_cves: true, max_cves: 20 }, analyze: { days: 3 },
   scan: { engagement_id: null, targets: [], max_targets: 10 }, review: { days: 30 }, host_timeline: { entity_type: 'host', value: '', since: null }, verify_evidence: { evidence_ids: [] },
   triage_evidence: { evidence_id: null, import_iocs: false }, plan: { engagement_id: null }, recon: { engagement_id: null, targets: [] }, generate: { report_type: 'soc_daily', params: {} },
+  propose_artex: { days: 7, save: true, use_llm: true, max_llm_rules: 3 },
 }
 
 export default function AgentCenter() {
@@ -25,9 +26,9 @@ export default function AgentCenter() {
   const llm = settings.data?.llm
   return (
     <div>
-      <PageHeader title="AI Agent Center" subtitle="Eleven specialised agents. Each runs with the intersection of its own permissions and the launching user's, every step is recorded, and high-impact actions wait for human approval." actions={<KillSwitch />} />
+      <PageHeader title="AI Agent Center" subtitle="Twelve specialised agents. Each runs with the intersection of its own permissions and the launching user's, every step is recorded, and high-impact actions wait for human approval." actions={<KillSwitch />} />
       {llm && <div className="mb-4"><Note>{llm.available
-        ? <>Language model provider: <b>{llm.provider}</b> ({llm.model}). It writes commentary on agent results; it never decides authorisation or executes actions. Budget {llm.max_tokens_per_run} tokens per run.</>
+        ? <>Language model provider: <b>{llm.provider}</b> ({llm.model}). It writes commentary on agent results and may suggest draft detection rules, which are kept only when they pass their tests; it never decides authorisation or executes actions. Budget {llm.max_tokens_per_run} tokens per run.</>
         : <>No language model provider is configured (ONX_LLM_PROVIDER). Agents run their deterministic logic; LLM commentary is skipped. Configure an OpenAI-compatible, Anthropic or local Ollama endpoint to enable it.</>}</Note></div>}
       <Tabs value={tab} onChange={setTab} tabs={[{ key: 'agents', label: 'Agents' }, { key: 'runs', label: 'Runs and decision traces' }, { key: 'approvals', label: 'Approval queue' }]} />
       {tab === 'agents' && <Agents />}

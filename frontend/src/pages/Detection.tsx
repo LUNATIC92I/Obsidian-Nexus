@@ -47,13 +47,19 @@ function Rules() {
         <div className="max-h-[700px] overflow-auto">{rows.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className={`w-full text-left px-3 py-2.5 border-b border-graphite-800 hover:bg-graphite-800/50 ${sel?.id === r.id ? 'bg-volt-500/10' : ''}`}>
             <div className="flex justify-between gap-2"><span className="text-graphite-100">{r.title}</span><Status s={r.status} /></div>
-            <div className="flex items-center gap-2 mt-1"><Sev s={r.severity} /><span className="text-[11px] text-graphite-400">v{r.version} · {r.hit_count} {r.hit_count === 1 ? 'hit' : 'hits'} · {r.last_test?.passed === true ? 'test passed' : r.last_test?.passed === false ? 'test failed' : 'untested'}</span></div>
+            <div className="flex items-center gap-2 mt-1"><Sev s={r.severity} /><span className="text-[11px] text-graphite-400">v{r.version} · {r.hit_count} {r.hit_count === 1 ? 'hit' : 'hits'} · {r.last_test?.passed === true ? 'test passed' : r.last_test?.passed === false ? 'test failed' : 'untested'}</span><ProposalBadges tags={r.tags} /></div>
           </button>
         ))}</div>
       </Panel>
       {sel ? <Editor key={sel.id ?? 'new'} rule={sel} onSaved={(r) => { list.reload(); setSel(r) }} onDeleted={() => { list.reload(); setSel(null) }} /> : <Panel><Empty>Select a rule or create one.</Empty></Panel>}
     </div>
   )
+}
+
+// Rules written by the detection engineering agent stay drafts until a person tests and promotes them.
+function ProposalBadges({ tags }: { tags?: string[] }) {
+  if (!tags?.includes('proposed-by-agent')) return null
+  return <>{tags.includes('model-generated') ? <Badge tone="orange">model-generated proposal</Badge> : <Badge tone="blue">agent proposal</Badge>}</>
 }
 
 function Editor({ rule, onSaved, onDeleted }: { rule: any; onSaved: (r: any) => void; onDeleted: () => void }) {
@@ -86,6 +92,7 @@ function Editor({ rule, onSaved, onDeleted }: { rule: any; onSaved: (r: any) => 
         <input className="input mt-2" placeholder="Description / rationale" value={description} onChange={(e) => setDescription(e.target.value)} />
         <div className="mt-2 flex flex-wrap gap-2 items-center">
           {rule.mitre_techniques && <Mitre ids={rule.mitre_techniques} />}
+          <ProposalBadges tags={rule.tags} />
           {status === 'production' && rule.status !== 'production' && <Badge tone="orange">promotion needs detection:approve and a passing lab test on the saved content</Badge>}
           {dirty && rule.id && <Badge tone="orange">unsaved changes: saving resets the last test</Badge>}
           {rule.author && <span className="text-[11px] text-graphite-400">author {rule.author} · updated {ago(rule.updated_at)}</span>}
@@ -97,7 +104,7 @@ function Editor({ rule, onSaved, onDeleted }: { rule: any; onSaved: (r: any) => 
         {tab === 'validate' && <div className="space-y-2"><Busy busy={val.busy} className="btn-ghost" onClick={() => val.run()}>Validate</Busy><ErrorBox error={val.error} />
           {v && (v.valid ? <><div className="flex items-center gap-2 text-ok"><CheckCircle2 size={15} />Valid Sigma: {v.title} ({v.level})</div><div className="label mt-2">Microsoft Defender / Sentinel KQL</div><Json value={v.kql} /></> : <div className="flex items-center gap-2 text-crit"><XCircle size={15} />{v.error}</div>)}</div>}
         {tab === 'lab' && (rule.id ? <div className="space-y-2">
-          <Note>The lab dataset holds labelled benign and malicious events (never stored as telemetry). The test passes when every expected event matches and no benign event does.</Note>
+          <Note>The lab dataset holds labelled benign and malicious events (never stored as telemetry). The test passes when every expected event matches and no benign event does. ARTEX proposals (onx-artex-*) are also tested on their own labelled samples.</Note>
           <Busy busy={lab.busy} disabled={dirty} className="btn-primary" onClick={async () => { await lab.run() }}><FlaskConical size={14} />Run lab test on saved version</Busy>
           {dirty && <span className="text-[11.5px] text-flare-400 ml-2">save first</span>}
           <ErrorBox error={lab.error} />{lt && Object.keys(lt).length > 0 && <TestResult r={lt} />}

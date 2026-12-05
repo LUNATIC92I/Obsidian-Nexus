@@ -8,16 +8,25 @@ documented integration surface exists.
 ## 1. Findings per system
 
 ### ARTEX
-* **What the public record says.** Microsoft Threat Intelligence (Nov 2026) describes ARTEX as an
-  *agentic AI framework abused by threat actors* (state-sponsored and financially motivated groups).
-  Defensive content was published as the "ARTEX Signature Pack": Sigma (incl. behavioural correlation
-  rules), Sentinel KQL, Suricata, Snort, osquery, YARA and a STIX 2.1 bundle. IOCs in the pack
-  **expire after one year by design**; behavioural rules do not expire.
+* **What the public record says.** Microsoft Threat Intelligence ("What defenders need to know about
+  ARTEX, an agentic AI framework threat actors abuse", 2026-11-25, re-read 2026-12-05) describes ARTEX
+  as an AI-driven penetration testing platform (Go backend, planner and worker LLM agents with a real
+  shell) abused by state-sponsored and financially motivated actors. The report maps its activity to
+  30 ATT&CK techniques and states that behaviour, not indicators, is the reliable signal. Its
+  defensive content is Microsoft Defender detections, Defender XDR and Sentinel hunting queries (KQL)
+  and two default user agents. **It publishes no Sigma rule and no indicator list.**
+* **Correction.** An earlier version of this document said Microsoft published an "ARTEX Signature
+  Pack" (Sigma, KQL, Suricata, Snort, osquery, YARA, STIX) whose IOCs expire after one year. The
+  report does not contain this; the claim came from a secondary source that was not verified.
 * **No public product/repository** named ARTEX for threat intelligence was found.
-* **ONX decision.** The "ARTEX Intelligence" module is a *defensive* IOC/detection-content platform
-  that follows the signature-pack model: STIX 2.1 import/export, IOC lifecycle with mandatory
-  `valid_until` (expiry), KQL generation, Sigma rules, behavioural correlation. Any ARTEX
-  signature pack (STIX bundle + Sigma) can be ingested directly by the existing importers.
+* **ONX decision.** ONX treats ARTEX as a threat profile to detect:
+  * the detection engineering agent (`detection_engineer`, action `propose_artex`) turns the
+    behaviours stated in the report into draft Sigma rules (`onx-artex-001` to `onx-artex-013`,
+    profile in `backend/onx/detection/artex.py`), each marked as stated in the report or as the
+    standard detection of a technique the report names, with labelled samples, telemetry needs and
+    known false positives; it lists what cannot be detected from ONX telemetry;
+  * the IOC lifecycle (STIX 2.1 import/export, mandatory `valid_until`, KQL generation) is a general
+    ONX design choice, not something taken from an ARTEX publication.
 
 ### CAIRN
 Two unrelated public projects carry the name:
@@ -79,7 +88,7 @@ Legend: **N** native ONX implementation, **C** connector to external system, **-
 | IOC ingestion STIX/TAXII/MISP | x | | | | | | intelligence (N) + misp/taxii (C) |
 | IOC expiry lifecycle | x | | | | | | intelligence (N) |
 | KQL generation | x | | | x | | | intelligence + detection (N) |
-| Sigma rules + tests | x | | | x | | | detection (N) |
+| Sigma rules + tests | x (behaviours, KQL only) | | | x | | | detection (N) + detection_engineer agent |
 | AI-artefact malware detection | | x (Talos) | | | | | forensics/malware (N) |
 | Investigation, timeline, entity graph | | x | | | | | soc/investigations (N) |
 | Blackboard shared facts | | x (oritera) | | | | x | agents/orchestrator (N) |
