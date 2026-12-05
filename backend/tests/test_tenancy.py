@@ -134,6 +134,7 @@ def test_live_events_reach_only_their_organisation():
 
     async def scenario():
         hub = EventHub()
+        hub._redis_checked, hub._redis = True, None  # local delivery; the Redis relay applies the same tenant filter
         hub.bind_loop(asyncio.get_running_loop())
         q1 = hub.subscribe(permissions_for("admin", []), 1)
         q2 = hub.subscribe(permissions_for("admin", []), 2)

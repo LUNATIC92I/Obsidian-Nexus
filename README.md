@@ -13,7 +13,7 @@ products. See `documentation/01-research-and-feature-matrix.md`.
 | Path | Content |
 |---|---|
 | `backend/` | FastAPI API (`onx/`), Dramatiq worker, 11 agents, tool gateway, tests |
-| `frontend/` | React + TypeScript console, 23 pages |
+| `frontend/` | React + TypeScript console, 24 pages |
 | `infrastructure/` | Nginx edge config, database SQL, Kubernetes manifests (Kustomize) and Helm chart |
 | `docker-compose.yml` | Full stack: PostgreSQL, Redis, OpenSearch, MinIO (S3), API, worker, frontend, Nginx |
 | `docker-compose.sandbox.yml` | Optional override that lets the worker run security tools in containers |
@@ -62,15 +62,19 @@ backup and restore: `documentation/04-operations.md`. That guide also covers:
 ## Security model (summary)
 
 * Sign-in with scrypt password hashes, TOTP MFA, short JWT access tokens, rotating refresh tokens,
-  revocable sessions, login and API rate limits.
+  revocable sessions, login and API rate limits. Optional single sign-on with OpenID Connect or
+  SAML 2.0.
+* Organisations: one deployment can serve several, each confined to its own records, jobs, live
+  events, connectors and settings.
 * RBAC with `module:verb` permissions on every endpoint. Agents run with the intersection of their
   own permissions and those of the user who launched them, so they cannot exceed that user.
 * Offensive actions (tool execution, pentest steps) require an active engagement whose scope and
   rules of engagement cover every target, and a lab or authorized environment. High-impact actions
   wait for approval by a second person. A global kill switch refuses new tool runs and stops agents, missions and
   workflows at their next step.
-* Tools run from typed argument schemas with no shell, in disposable containers with resource
-  limits and a timeout. Every command line and result is recorded.
+* Tools run from typed argument schemas with no shell, in disposable containers (Docker or
+  Kubernetes Jobs) with resource limits and a timeout. Every command line and result is recorded.
+  HexStrike and PentAGI can execute authorised runs, after the same checks.
 * The audit log is hash-chained and verifiable (`GET /api/audit/verify`). Evidence is write-once
   with a chain of custody.
 * Connector secrets are encrypted at rest (Fernet) and never returned by the API.

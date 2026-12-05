@@ -40,6 +40,8 @@ Two unrelated public projects carry the name:
 * **ONX decision.** Native **Tool Registry** (typed argument schemas, no shell, scope check,
   sandbox, history, parsers) plus a `hexstrike` connector that forwards an *already authorised*
   tool request to a HexStrike server. Scope and approval are enforced by ONX before forwarding.
+  Implemented for nmap, nuclei, subfinder and amass: only the arguments ONX built are sent,
+  shell-quoted, with HexStrike's defaults and recovery mode turned off.
 
 ### CyberStrikeAI (Ed1s0nZ, Go)
 * AI-native security testing platform. ThreatBook acquired it and **removed the open-source
@@ -64,7 +66,9 @@ Two unrelated public projects carry the name:
   environment, 20+ tools, autonomous and assistant modes; REST/GraphQL API.
 * **ONX decision.** Native **Mission Orchestrator**: plan, decomposition, assignment to specialised
   agents, controlled execution, cross-analysis, retry/resume, history, human approval gates.
-  A `pentagi` connector can submit an authorised flow to a PentAGI instance.
+  A `pentagi` connector can submit an authorised flow to a PentAGI instance: the `pentagi_flow`
+  tool, inside an active engagement, always after human approval, stopped by ONX when the
+  engagement no longer allows it, at the emergency stop or at its time limit.
 
 ## 2. Feature correspondence matrix
 

@@ -14,7 +14,8 @@ it was measured on, and how to back it up and restore it. Installation is in
    * `*` in `ONX_CORS_ORIGINS`;
    * demonstration data (`ONX_LOAD_DEMO_DATA=true`): use `ONX_ENV=demo` for a demonstration stack;
    * `ONX_SANDBOX=local` (tools on the host without isolation);
-   * a plain-http `ONX_OIDC_REDIRECT_URI`;
+   * a plain-http `ONX_OIDC_REDIRECT_URI`, `ONX_SAML_ACS_URL` or `ONX_SAML_IDP_METADATA_URL`;
+   * an unknown `ONX_SANDBOX` mode;
    * S3 storage without credentials;
    * an `ONX_METRICS_TOKEN` shorter than 24 characters.
 
@@ -335,7 +336,8 @@ the off-site copy above.
 | PostgreSQL | CloudNativePG cluster of 3 instances on separate nodes, automatic failover. Optional synchronous replication (`synchronousReplicas: 1`) so that a failover loses no committed transaction |
 | PostgreSQL backup | `postgresql.cloudnativepg.backup`: WAL archiving and daily base backups to an object store through the Barman Cloud plugin (CloudNativePG 1.30+, cert-manager), with a recovery window (`retentionPolicy`) |
 | Monitoring | ServiceMonitor (API), PodMonitor (PostgreSQL), PrometheusRule (the same API alerts as Compose, plus backup, archiving, replica lag and lost instances) |
-| Redis | one instance with persistence (`redis.mode=internal`). The queue and rate limits pause while Kubernetes restarts it. For no interruption, use a managed Redis (`redis.mode=external`) |
+| Redis | `redis.mode=sentinel`: three Redis servers with Sentinel. A lost primary is replaced after about 6 seconds (measured with `ci/test-redis-ha.sh`, which CI runs); api and worker follow the new primary. `internal` is one instance: the queue and rate limits pause while it restarts |
+| Tool runs | `sandbox.mode=kubernetes`: one Job per run in the sandbox namespace, NetworkPolicies per tool type |
 | OpenSearch, object storage | external services (`opensearch.url`, `storage.s3`): use their own replicated deployments |
 
 The chart refuses values that could not work:
@@ -345,9 +347,16 @@ The chart refuses values that could not work:
 
 CI renders the chart with all of this turned on (`ci/high-availability.yaml`) and validates it with
 kubeconform. It has not been installed on a cluster here: run a failover test on yours before going
-live: `kubectl cnpg promote`, or delete the primary pod, while traffic runs.
+live: `kubectl cnpg promote`, or delete the primary pod, while traffic runs. Do the same for Redis
+(delete the pod that `SENTINEL get-master-addr-by-name onx` names) and run one tool through the
+Kubernetes sandbox.
 
 ## Upgrades
+
+From a version without organisations: migration 0003 creates the `platform`
+organisation and assigns every existing row to it. Nothing else is required. Optional:
+`python -m onx.manage reindex-events --reset` writes the organisation into OpenSearch documents
+indexed before the upgrade (they are already shown to the platform organisation only).
 
 1. Back up.
 2. Pull the new version.

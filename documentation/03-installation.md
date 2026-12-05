@@ -151,7 +151,50 @@ The sign-in page then offers "Sign in with ..." next to the local form. How acco
   authentication. Check that your provider sends `amr` before enabling it.
 * Keep at least one local administrator for the case where the provider is unavailable.
 
-SAML is not supported.
+**SAML 2.0.** Identity providers that speak SAML (ADFS, Entra ID, Okta, Keycloak, Shibboleth) sign
+users in with SP-initiated SSO: HTTP-Redirect request, HTTP-POST response. Register ONX with its
+metadata (`https://<host>/api/auth/saml/metadata`), then set:
+
+```sh
+ONX_SAML_ACS_URL=https://onx.example.org/api/auth/saml/acs
+ONX_SAML_IDP_METADATA_URL=https://login.example.org/realms/soc/protocol/saml/descriptor
+ONX_SAML_ROLE_ATTRIBUTE=groups
+ONX_SAML_ROLE_MAP={"soc-admins": "admin", "soc-analysts": "analyst"}
+# optional: encrypted assertions (the certificate is published in the metadata)
+ONX_SAML_SP_KEY_FILE=/run/secrets/saml-sp.key
+ONX_SAML_SP_CERT_FILE=/run/secrets/saml-sp.crt
+```
+
+The response or the assertion must be signed with the provider's certificate (from the metadata,
+or `ONX_SAML_IDP_CERT`); only the signed part is read. Issuer, destination, recipient, audience,
+validity window (2 minutes of clock skew), the request it answers and single use of each assertion
+are checked. Encrypted assertions use RSA-OAEP with AES-GCM or AES-CBC; RSA 1.5 is refused. The
+account rules are those of OpenID Connect above (subject link, mapped role at each sign-in, no local
+password). `ONX_SAML_REQUIRE_MFA=true` requires one of the `ONX_SAML_MFA_CONTEXTS` authentication
+contexts.
+
+Accounts created by single sign-on (OIDC or SAML) join the organisation named by `ONX_SSO_TENANT`
+(slug, default `platform`).
+
+### Organisations (multi-tenant)
+
+One deployment can serve several organisations. Every record (assets, events, alerts, cases,
+indicators, connectors, settings, users, jobs, audit entries...) belongs to one organisation, and
+each request, job and live event is confined to the caller's organisation. A record of another
+organisation answers 404, as if it did not exist.
+
+* The first organisation, `platform`, holds the existing data. Its administrators create and
+  disable the others on the **Organisations** page (or `POST /api/tenants`). Creating one creates
+  its first administrator with a one-time password.
+* User names and e-mail addresses are unique across organisations: sign-in does not ask for the
+  organisation.
+* Disabling an organisation signs its users out and refuses their sign-in.
+* Each organisation has its own connectors and credentials, settings, retention and emergency stop.
+  The platform's emergency stop stops every organisation.
+* The audit log is one hash chain for the deployment; each organisation sees only its own entries.
+* Events indexed in OpenSearch before this version have no organisation field and are shown to the
+  platform organisation only. `python -m onx.manage reindex-events --reset` rewrites the index with
+  it.
 
 ### Language model (optional)
 
@@ -196,8 +239,8 @@ restore test and the production checklist are in [04-operations.md](04-operation
 Two options:
 
 * Helm chart `infrastructure/helm/obsidian-nexus`: application tier plus, if wanted, PostgreSQL
-  through the CloudNativePG operator and a Redis with persistence. See its README for values and
-  install steps.
+  through the CloudNativePG operator and Redis (single or with Sentinel). See its README for values
+  and install steps.
 * Kustomize base `infrastructure/kubernetes`, described below, for the application tier only.
 
 `infrastructure/kubernetes` contains a Kustomize base for the application tier (api, worker,
@@ -212,9 +255,12 @@ docker build -t registry.example.internal/onx-frontend:1.0.0 frontend
 kubectl apply -k infrastructure/kubernetes
 ```
 
-The tool sandbox is not enabled on Kubernetes: running containers from the worker would need a
-privileged runtime. Run scans from a dedicated Compose worker on a scanning host that shares the
-same database and Redis.
+Tool runs on Kubernetes: the Helm chart's `sandbox.mode: kubernetes` creates one Job per run
+(see the chart README). The Kustomize base keeps the sandbox disabled; with it, run scans from a
+dedicated Compose worker on a scanning host that shares the same database and Redis.
+
+Redis high availability: the Helm chart's `redis.mode: sentinel`, or any Redis Sentinel deployment
+through `ONX_REDIS_URL=redis+sentinel://:password@sentinel-1:26379,sentinel-2:26379/<master>/0`.
 
 ## Production checklist
 

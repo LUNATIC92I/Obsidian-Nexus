@@ -65,8 +65,16 @@
 | database | `infrastructure/database` (SQL) + `backend/onx/models` |
 | tests | `backend/tests` |
 
+## Organisations
+Tenant-owned tables carry `tenant_id` (`onx/core/tenancy.py`). The API binds each request's
+database session to the caller's organisation; SQLAlchemy then adds the organisation to every
+query (including relationship loads and `get`), assigns it to new rows and refuses a write that
+crosses organisations. Jobs run in the organisation that queued them, live events reach only its
+subscribers, OpenSearch documents carry it and every search filters on it. The audit chain is one
+chain for the deployment, appended under an advisory lock.
+
 ## Data model (main tables)
-users, sessions, audit_log, approvals, settings, assets, engagements (scope + ROE),
+tenants, users, sessions, audit_log, approvals, settings, assets, engagements (scope + ROE),
 indicators, indicator_sightings, intel_feeds, security_events, alerts, incidents,
 incident_events, cases, evidence, custody_entries, vulnerabilities, cves, detection_rules,
 rule_tests, hunts, agent_runs, agent_steps, missions, mission_tasks, mission_facts,
