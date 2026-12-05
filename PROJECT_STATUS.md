@@ -229,7 +229,7 @@ Last update: 2026-12-05. Version 1.0.0.
 |---|---|
 | Lint (`ruff check`, rules E, F, W, I, B, UP, S, SIM, RUF, PIE, PERF) | Clean |
 | Backend suite, SQLite | 174 passed, 2 skipped (need Redis or PostgreSQL) |
-| Backend suite on PostgreSQL 16 and Redis 7 | 175 passed, 1 skipped |
+| Backend suite on PostgreSQL 16 and Redis 7 | 178 passed, none skipped (including migrations on PostgreSQL and live events across processes through Redis) |
 | Route authorization | Only the 10 sign-in routes (local, OIDC, SAML) are anonymous, every other route names a permission; no async route takes a database session |
 | Organisations (10 tests) | Records, events, search, alerts, users, audit entries and connectors invisible across organisations (404 on direct access); same indicator and connector once per organisation; jobs and agent runs stay in the queuing organisation; live events reach only their organisation; a bound session cannot read or write another organisation's rows; disabling an organisation signs it out. With the ORM filter removed, 5 of the tests fail |
 | Migration 0003 | On SQLite and PostgreSQL: existing rows join the platform organisation; downgrade and upgrade |

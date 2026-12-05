@@ -123,7 +123,7 @@ class EventHub:
         backoff = 1.0
         while not self._stop.is_set():
             try:
-                client = redisconn.client(socket_connect_timeout=5)
+                client = redisconn.client(get_settings().redis_url, socket_connect_timeout=5)
                 ps = client.pubsub(ignore_subscribe_messages=True)
                 ps.subscribe(CHANNEL)
                 backoff = 1.0
