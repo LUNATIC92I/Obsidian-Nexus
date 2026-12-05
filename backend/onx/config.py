@@ -72,6 +72,28 @@ class Settings:
     oidc_role_claim: str = field(default_factory=lambda: _env("OIDC_ROLE_CLAIM", "groups"))
     oidc_role_map: str = field(default_factory=lambda: _env("OIDC_ROLE_MAP", "{}"))  # JSON: claim value -> ONX role
     oidc_default_role: str | None = field(default_factory=lambda: _env("OIDC_DEFAULT_ROLE"))  # unset: unmapped users refused
+    # SAML 2.0 single sign-on. Enabled when the ACS URL and the identity provider (metadata, or entity id + SSO URL +
+    # certificate) are set.
+    saml_acs_url: str | None = field(default_factory=lambda: _env("SAML_ACS_URL"))  # https://host/api/auth/saml/acs
+    saml_sp_entity_id: str | None = field(default_factory=lambda: _env("SAML_SP_ENTITY_ID"))  # default: .../saml/metadata
+    saml_idp_metadata_url: str | None = field(default_factory=lambda: _env("SAML_IDP_METADATA_URL"))
+    saml_idp_metadata_file: str | None = field(default_factory=lambda: _env("SAML_IDP_METADATA_FILE"))
+    saml_idp_entity_id: str | None = field(default_factory=lambda: _env("SAML_IDP_ENTITY_ID"))
+    saml_idp_sso_url: str | None = field(default_factory=lambda: _env("SAML_IDP_SSO_URL"))
+    saml_idp_cert: str | None = field(default_factory=lambda: _env("SAML_IDP_CERT"))  # PEM or base64 body
+    saml_idp_cert_file: str | None = field(default_factory=lambda: _env("SAML_IDP_CERT_FILE"))
+    saml_sp_key_file: str | None = field(default_factory=lambda: _env("SAML_SP_KEY_FILE"))  # decrypts encrypted assertions
+    saml_sp_cert_file: str | None = field(default_factory=lambda: _env("SAML_SP_CERT_FILE"))  # published in SP metadata
+    saml_label: str = field(default_factory=lambda: _env("SAML_LABEL", "SAML single sign-on"))
+    saml_role_attribute: str = field(default_factory=lambda: _env("SAML_ROLE_ATTRIBUTE", "groups"))
+    saml_role_map: str = field(default_factory=lambda: _env("SAML_ROLE_MAP", "{}"))  # JSON: attribute value -> ONX role
+    saml_default_role: str | None = field(default_factory=lambda: _env("SAML_DEFAULT_ROLE"))  # unset: unmapped users refused
+    saml_email_attribute: str = field(default_factory=lambda: _env("SAML_EMAIL_ATTRIBUTE", "email"))
+    saml_subject_attribute: str | None = field(default_factory=lambda: _env("SAML_SUBJECT_ATTRIBUTE"))  # default: NameID
+    saml_require_mfa: bool = field(default_factory=lambda: _bool("SAML_REQUIRE_MFA", False))
+    saml_mfa_contexts: str = field(default_factory=lambda: _env("SAML_MFA_CONTEXTS", ",".join([
+        "http://schemas.microsoft.com/claims/multipleauthn", "https://refeds.org/profile/mfa",
+        "urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorContract", "urn:oasis:names:tc:SAML:2.0:ac:classes:TimeSyncToken"])))
     sso_tenant: str = field(default_factory=lambda: _env("SSO_TENANT", "platform"))  # organisation (slug) of SSO accounts
     oidc_require_mfa: bool = field(default_factory=lambda: _bool("OIDC_REQUIRE_MFA", False))  # needs "mfa" in the amr claim
 
@@ -114,6 +136,10 @@ def production_problems(s: Settings) -> list[str]:
         out.append("ONX_SANDBOX=local runs tools on the host without isolation; use docker or disabled")
     if s.oidc_redirect_uri and not s.oidc_redirect_uri.startswith("https://"):
         out.append("ONX_OIDC_REDIRECT_URI must use https")
+    if s.saml_acs_url and not s.saml_acs_url.startswith("https://"):
+        out.append("ONX_SAML_ACS_URL must use https")
+    if s.saml_idp_metadata_url and not s.saml_idp_metadata_url.startswith("https://"):
+        out.append("ONX_SAML_IDP_METADATA_URL must use https (the metadata carries the signing certificate)")
     if s.metrics_token and len(s.metrics_token) < 24:
         out.append("ONX_METRICS_TOKEN is shorter than 24 characters")
     if s.storage_backend == "s3" and not (s.s3_access_key and s.s3_secret_key):

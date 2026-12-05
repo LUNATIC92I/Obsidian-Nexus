@@ -4,7 +4,8 @@ from fastapi.routing import APIRoute
 from onx.api import admin, auth, detection, intel, operations, platform, soc, tenants
 
 PUBLIC = {("POST", "/auth/login"), ("POST", "/auth/mfa/verify"), ("POST", "/auth/refresh"),
-          ("GET", "/auth/oidc/config"), ("GET", "/auth/oidc/login"), ("GET", "/auth/oidc/callback")}
+          ("GET", "/auth/oidc/config"), ("GET", "/auth/oidc/login"), ("GET", "/auth/oidc/callback"),
+          ("GET", "/auth/saml/config"), ("GET", "/auth/saml/metadata"), ("GET", "/auth/saml/login"), ("POST", "/auth/saml/acs")}
 
 
 def _deps(dependant, acc):

@@ -17,7 +17,11 @@ export default function Login() {
   const [params] = useSearchParams()
   const [err, setErr] = useState<string | null>(params.get('sso_error'))
   const [sso, setSso] = useState<{ enabled: boolean; label: string | null } | null>(null)
-  useEffect(() => { api.get('/auth/oidc/config').then(setSso).catch(() => setSso(null)) }, [])
+  const [samlSso, setSamlSso] = useState<{ enabled: boolean; label: string | null } | null>(null)
+  useEffect(() => {
+    api.get('/auth/oidc/config').then(setSso).catch(() => setSso(null))
+    api.get('/auth/saml/config').then(setSamlSso).catch(() => setSamlSso(null))
+  }, [])
   if (me) return <Navigate to={loc.state?.from || '/'} replace />
 
   const finish = async (d: { access_token: string; refresh_token: string }) => {
@@ -58,6 +62,11 @@ export default function Login() {
           {sso?.enabled && !challenge && (
             <a className="btn-ghost w-full py-2 justify-center" href={`/api/auth/oidc/login?next=${encodeURIComponent(loc.state?.from || '/')}`}>
               <KeyRound size={14} />Sign in with {sso.label}
+            </a>
+          )}
+          {samlSso?.enabled && !challenge && (
+            <a className="btn-ghost w-full py-2 justify-center" href={`/api/auth/saml/login?next=${encodeURIComponent(loc.state?.from || '/')}`}>
+              <KeyRound size={14} />Sign in with {samlSso.label}
             </a>
           )}
         </div>

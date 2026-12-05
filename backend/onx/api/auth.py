@@ -8,14 +8,15 @@ from urllib.parse import quote, urlencode
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from onx.api.deps import Principal, client_ip, current
 from onx.config import get_settings
-from onx.core import audit, oidc
+from onx.core import audit, oidc, saml
 from onx.core.ratelimit import limiter
 from onx.core.security import (
     create_access_token,
@@ -361,5 +362,86 @@ def oidc_callback(request: Request, db: Session = Depends(get_db)):
                          quote_via=quote)
     resp = RedirectResponse(oidc.console_url(f"/login/sso#{fragment}"), status_code=302)
     resp.delete_cookie(OIDC_COOKIE, path="/api/auth/oidc")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# ---- SAML 2.0 single sign-on ----------------------------------------------------------------------------------------
+SAML_COOKIE = "onx_saml"
+
+
+def _saml_cookie_kwargs() -> dict:
+    # the response arrives as a cross-site POST from the identity provider: the state cookie must be SameSite=None,
+    # which browsers accept only with Secure (https). Plain http (lab) keeps Lax.
+    https = (get_settings().saml_acs_url or "").startswith("https://")
+    return {"httponly": True, "samesite": "none" if https else "lax", "secure": https, "path": "/api/auth/saml"}
+
+
+@router.get("/saml/config")
+def saml_config():
+    return {"enabled": saml.enabled(), "label": get_settings().saml_label if saml.enabled() else None}
+
+
+@router.get("/saml/metadata")
+def saml_metadata():
+    """Service provider metadata to register this platform at the identity provider."""
+    if not saml.enabled():
+        raise HTTPException(404, "SAML single sign-on is not configured")
+    return Response(saml.sp_metadata(), media_type="application/samlmetadata+xml")
+
+
+@router.get("/saml/login")
+def saml_login(request: Request, next: str = "/"):
+    if not saml.enabled():
+        raise HTTPException(404, "SAML single sign-on is not configured")
+    if not limiter.hit(f"saml:{client_ip(request)}", get_settings().login_rate_limit_per_minute):
+        raise HTTPException(429, "too many sign-in attempts")
+    try:
+        url, cookie = saml.start(next)
+    except saml.SamlError as e:
+        return RedirectResponse(saml.console_url("/login?" + urlencode({"sso_error": str(e)})), status_code=302)
+    resp = RedirectResponse(url, status_code=302)
+    resp.set_cookie(SAML_COOKIE, cookie, max_age=saml.STATE_TTL, **_saml_cookie_kwargs())
+    return resp
+
+
+@router.post("/saml/acs")
+async def saml_acs(request: Request):
+    """Assertion consumer service (HTTP-POST binding). Reads the form here, validates in a worker thread."""
+    if not saml.enabled():
+        raise HTTPException(404, "SAML single sign-on is not configured")
+    form = await request.form(max_files=0, max_fields=10, max_part_size=saml.MAX_RESPONSE + 1024)
+    return await run_in_threadpool(_saml_finish, request, str(form.get("SAMLResponse") or ""), str(form.get("RelayState") or ""))
+
+
+def _saml_finish(request: Request, saml_response: str, relay: str):
+    from onx.db import SessionLocal
+    ip = client_ip(request)
+    with SessionLocal() as db:
+        def fail(reason: str) -> RedirectResponse:
+            audit.record(db, "?", "auth.sso_login", outcome="failure", details={"reason": reason, "protocol": "saml"}, ip=ip)
+            resp = RedirectResponse(saml.console_url("/login?" + urlencode({"sso_error": reason})), status_code=303)
+            resp.delete_cookie(SAML_COOKIE, path="/api/auth/saml")
+            return resp
+
+        if not limiter.hit(f"saml:{ip}", get_settings().login_rate_limit_per_minute):
+            return fail("too many sign-in attempts")
+        try:
+            state = saml.read_state(request.cookies.get(SAML_COOKIE), relay)
+            if not saml_response:
+                raise saml.SamlError("the identity provider returned no response")
+            ident, next_path = saml.complete(saml_response, state)
+            user = _sso_user(db, ident, ip, source="saml")
+        except oidc.OidcError as e:  # SamlError included
+            return fail(str(e))
+        except httpx.HTTPError:
+            return fail("the identity provider is unavailable")
+        audit.record(db, user.username, "auth.login", details={"sso": "saml", "mfa": ident.mfa}, ip=ip)
+        tokens = _issue(db, user, request, mfa=ident.mfa)
+    fragment = urlencode({"access_token": tokens["access_token"], "refresh_token": tokens["refresh_token"], "next": next_path},
+                         quote_via=quote)
+    # 303: the browser follows with GET, so the console page is not re-POSTed
+    resp = RedirectResponse(saml.console_url(f"/login/sso#{fragment}"), status_code=303)
+    resp.delete_cookie(SAML_COOKIE, path="/api/auth/saml")
     resp.headers["Cache-Control"] = "no-store"
     return resp

@@ -173,21 +173,26 @@ def _claim(claims: dict, path: str):
     return v
 
 
-def role_for(claims: dict) -> str:
-    s = get_settings()
+def pick_role(values: list[str], role_map: str, default: str | None, setting: str) -> str:
+    """The most privileged ONX role mapped from the provider's group or role values (shared with SAML)."""
     try:
-        mapping = json.loads(s.oidc_role_map or "{}")
+        mapping = json.loads(role_map or "{}")
     except json.JSONDecodeError as e:
-        raise OidcError("single sign-on is misconfigured (ONX_OIDC_ROLE_MAP is not valid JSON)") from e
-    raw = _claim(claims, s.oidc_role_claim)
-    values = [raw] if isinstance(raw, str) else [str(v) for v in raw] if isinstance(raw, list) else []
+        raise OidcError(f"single sign-on is misconfigured ({setting} is not valid JSON)") from e
     roles = {mapping[v] for v in values if v in mapping and mapping[v] in ROLES}
     for r in ROLE_PRECEDENCE:
         if r in roles:
             return r
-    if s.oidc_default_role in ROLES:
-        return s.oidc_default_role
+    if default in ROLES:
+        return default
     raise OidcError("your account has no role in this platform; ask an administrator to grant one in the identity provider")
+
+
+def role_for(claims: dict) -> str:
+    s = get_settings()
+    raw = _claim(claims, s.oidc_role_claim)
+    values = [raw] if isinstance(raw, str) else [str(v) for v in raw] if isinstance(raw, list) else []
+    return pick_role(values, s.oidc_role_map, s.oidc_default_role, "ONX_OIDC_ROLE_MAP")
 
 
 def complete(code: str, state_data: dict) -> tuple[Identity, str]:
