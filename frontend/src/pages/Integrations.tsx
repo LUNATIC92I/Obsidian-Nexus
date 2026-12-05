@@ -83,7 +83,7 @@ function Connector({ c, onClose, onChanged }: { c: any; onClose: () => void; onC
             <>
               <div className="flex gap-2 flex-wrap">
                 <Busy busy={test.busy} className="btn-ghost" onClick={async () => { await test.run(); onChanged() }}>Test connection</Busy>
-                {c.capabilities.some((x: string) => ['pull_alerts', 'pull_indicators', 'pull_events'].includes(x)) && <Busy busy={sync.busy} className="btn-ghost" onClick={async () => { await sync.run(); onChanged() }}><RefreshCw size={13} />Sync now</Busy>}
+                {c.capabilities.some((x: string) => ['pull_alerts', 'pull_indicators', 'pull_events', 'pull_assets'].includes(x)) && <Busy busy={sync.busy} className="btn-ghost" onClick={async () => { await sync.run(); onChanged() }}><RefreshCw size={13} />Sync now</Busy>}
               </div>
               <ErrorBox error={test.error || sync.error} />
               {test.result ? <Json value={test.result} /> : null}

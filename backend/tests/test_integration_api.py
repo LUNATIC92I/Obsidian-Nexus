@@ -229,7 +229,8 @@ def test_reports_all_formats(client, admin):
 def test_integrations_state_is_explicit(client, admin):
     conns = {c["key"]: c for c in client.get("/api/integrations", headers=admin).json()}
     assert conns["sentinel"]["status"] == "not_configured" and conns["cairn"]["status"] == "not_available"
-    assert conns["varonis"]["level"] == "ingest_only"
+    assert conns["varonis"]["level"] == "implemented"
+    assert [k for k, c in conns.items() if c["level"] == "partial"] == []  # every connector is complete or explicitly planned
     r = client.put("/api/integrations/virustotal", headers=admin, json={"values": {"api_key": "dummy-key"}, "enabled": True}).json()
     assert r["status"] == "configured" and r["secrets_set"] == ["api_key"] and "api_key" not in r["config"]
 

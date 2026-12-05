@@ -373,13 +373,20 @@ def cvss_calc(body: CvssIn, p: Principal = Depends(require("vulns:read"))):
 
 # ------------------------------------------------------------------------------ tools
 @router.get("/tools")
-def tools(p: Principal = Depends(require("tools:read"))):
+def tools(p: Principal = Depends(require("tools:read")), db: Session = Depends(get_db)):
     import shutil
 
     from onx.config import get_settings
+    from onx.tools.gateway import connector, hexstrike_delegate
     s = get_settings()
+    pentagi = connector(db, "pentagi") is not None
+
+    def runs_on(t) -> dict:
+        if t.executor == "pentagi":
+            return {"runs_on": "pentagi", "ready": pentagi}
+        return {"runs_on": "hexstrike" if hexstrike_delegate(db, t.key) else s.sandbox, "ready": s.sandbox != "disabled" or bool(hexstrike_delegate(db, t.key))}
     return {"sandbox": {"mode": s.sandbox, "docker_cli": shutil.which("docker") is not None},
-            "tools": [{**t.schema(), "local_binary": shutil.which(t.binary) is not None} for t in TOOLS.values()],
+            "tools": [{**t.schema(), **runs_on(t), "local_binary": bool(t.binary) and shutil.which(t.binary) is not None} for t in TOOLS.values()],
             "impact_levels": IMPACT_LEVELS}
 
 

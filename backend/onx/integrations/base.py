@@ -38,7 +38,7 @@ class Adapter:
     level: str
     docs: str
     fields: list[Field] = field(default_factory=list)
-    capabilities: list[str] = field(default_factory=list)  # enrich | pull_alerts | pull_indicators | query | push_case | cve | notify | run_tool
+    capabilities: list[str] = field(default_factory=list)  # enrich | pull_alerts | pull_indicators | query | push_case | pull_events | pull_assets | cve | notify | run_tool | run_flow
     notes: str = ""
 
     # config: non-secret values; secrets: decrypted secrets (never logged)
@@ -67,11 +67,17 @@ class Adapter:
                            for f in self.fields]}
 
 
-def http(method: str, url: str, **kw: Any) -> httpx.Response:
+def raw(method: str, url: str, **kw: Any) -> httpx.Response:
+    """A request whose status the caller interprets (vendors that signal states with 2xx/3xx/4xx codes)."""
+    kw.setdefault("timeout", TIMEOUT)
     try:
-        r = httpx.request(method, url, timeout=TIMEOUT, follow_redirects=False, **kw)
+        return httpx.request(method, url, follow_redirects=False, **kw)
     except httpx.HTTPError as e:
         raise ConnectorError(f"network error: {e}") from e
+
+
+def http(method: str, url: str, **kw: Any) -> httpx.Response:
+    r = raw(method, url, **kw)
     if r.status_code == 401 or r.status_code == 403:
         raise ConnectorError(f"authentication refused (HTTP {r.status_code})")
     if r.status_code >= 400:

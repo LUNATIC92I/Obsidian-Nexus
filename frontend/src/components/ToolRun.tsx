@@ -37,6 +37,7 @@ export function ToolRunForm({ tool: initialTool, target: initialTarget, engageme
           <Field key={p.name} label={`${p.name}${p.required ? ' *' : ''}`}>
             {p.kind === 'enum' ? <select className="input" value={vals[p.name] ?? p.default ?? ''} onChange={(e) => setVals({ ...vals, [p.name]: e.target.value })}>{p.choices.map((c: string) => <option key={c}>{c}</option>)}</select>
               : p.kind === 'bool' ? <input type="checkbox" checked={!!vals[p.name]} onChange={(e) => setVals({ ...vals, [p.name]: e.target.checked })} />
+                : p.kind === 'text' ? <textarea className="input" rows={3} placeholder={p.help || ''} value={vals[p.name] ?? ''} onChange={(e) => setVals({ ...vals, [p.name]: e.target.value })} />
                 : <input className={`input ${p.kind === 'target' ? 'mono' : ''}`} placeholder={p.help || (p.default != null ? String(p.default) : '')} value={vals[p.name] ?? ''} onChange={(e) => setVals({ ...vals, [p.name]: e.target.value })} />}
           </Field>
         ))}

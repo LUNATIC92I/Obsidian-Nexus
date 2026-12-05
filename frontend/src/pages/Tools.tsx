@@ -26,7 +26,8 @@ export default function Tools() {
           <div key={t.key} className="panel p-4">
             <div className="flex justify-between items-start"><div><div className="text-white font-medium">{t.name}</div><div className="text-[11.5px] text-graphite-400">{t.category} · binary {t.binary}</div></div><Badge tone={t.impact === 'low' ? 'grey' : 'orange'}>impact {t.impact}</Badge></div>
             <p className="text-[12.5px] text-graphite-300 mt-2">{t.description}</p>
-            <div className="mt-2 text-[11.5px] text-graphite-400">image <span className="mono">{t.image}</span> · parser {t.parser || 'none'}</div>
+            <div className="mt-2 text-[11.5px] text-graphite-400">{t.executor === 'pentagi' ? 'runs as a PentAGI flow' : <>image <span className="mono">{t.image}</span> · parser {t.parser || 'none'}</>}</div>
+            <div className="mt-1 text-[11.5px] text-graphite-400">runs on <b className="text-graphite-200">{t.runs_on}</b>{!t.ready && <span className="text-flare-400"> · not available: {t.executor === 'pentagi' ? 'configure and enable the PentAGI connector' : 'sandbox disabled'}</span>}</div>
             <div className="mt-2 flex flex-wrap gap-1">{t.params.map((p: any) => <span key={p.name} className="mono text-[10.5px] border border-graphite-700 rounded px-1">{p.name}:{p.kind}{p.required ? '*' : ''}</span>)}</div>
             {t.homepage && <a href={t.homepage} target="_blank" rel="noreferrer" className="text-[11.5px] text-cyan-400 inline-flex items-center gap-1 mt-2">homepage <ExternalLink size={11} /></a>}
           </div>

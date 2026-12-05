@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from onx.core.security import decrypt_secret, encrypt_secret
 from onx.integrations.adapters import ADAPTERS
 from onx.integrations.base import ConnectorError
-from onx.models import CVE, Alert, Connector, Indicator, utcnow
+from onx.models import CVE, Alert, Asset, Connector, Indicator, utcnow
 
 log = logging.getLogger("onx.integrations")
 
@@ -160,6 +160,26 @@ def send_webhook(db: Session, payload: dict) -> bool:
         return False
 
 
+def upsert_assets(db: Session, key: str, items: list[dict]) -> int:
+    """Create or refresh the assets a connector reports, matched by connector and vendor id (then by name).
+    Owner, criticality and tags set by analysts are kept."""
+    source = f"connector:{key}"
+    known = {a.attributes.get("external_id") or a.name: a for a in db.execute(select(Asset).where(Asset.source == source)).scalars()}
+    for it in items:
+        ref = str(it.get("external_id") or it["name"])
+        row = known.get(ref) or known.get(it["name"])
+        if row is None:
+            row = Asset(name=it["name"][:255], source=source, asset_type=it.get("asset_type", "host"))
+            db.add(row)
+            known[ref] = row
+        row.hostname = it.get("hostname") or row.hostname
+        row.ip = it.get("ip") or row.ip
+        row.os = (it.get("os") or row.os or "")[:128]
+        row.attributes = {**(row.attributes or {}), **(it.get("attributes") or {}), "external_id": ref, "synced_at": utcnow().isoformat()}
+    db.commit()
+    return len(items)
+
+
 def sync(db: Session, key: str, hours: int = 24) -> dict:
     """Pull alerts / events / indicators from a connector into ONX."""
     a = ADAPTERS[key]
@@ -169,7 +189,7 @@ def sync(db: Session, key: str, hours: int = 24) -> dict:
     since = (row.last_sync or utcnow() - timedelta(hours=hours))
     since = since if since.tzinfo else since.replace(tzinfo=UTC)
     cfg, sec = row.config, secrets_of(row)
-    stats = {"alerts": 0, "events": 0, "indicators": 0}
+    stats = {"alerts": 0, "events": 0, "indicators": 0, "assets": 0}
     from onx.soc.normalize import parse_ts
     if "pull_alerts" in a.capabilities:
         for al in a.pull_alerts(cfg, sec, since):
@@ -192,6 +212,8 @@ def sync(db: Session, key: str, hours: int = 24) -> dict:
         items = a.pull_indicators(cfg, sec, since)
         stats["indicators"] = len(items)
         upsert(db, items, f"connector:{key}")
+    if "pull_assets" in a.capabilities:
+        stats["assets"] = upsert_assets(db, key, a.pull_assets(cfg, sec, since))
     row.last_sync, row.sync_stats, row.status = utcnow(), stats, "healthy"
     db.commit()
     return stats

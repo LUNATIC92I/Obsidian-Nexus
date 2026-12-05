@@ -21,7 +21,7 @@ class ToolParamError(ValueError):
 @dataclass
 class Param:
     name: str
-    kind: str  # target | enum | int | bool | ports | tags
+    kind: str  # target | enum | int | bool | ports | tags | text
     required: bool = False
     default: Any = None
     choices: list[str] | None = None
@@ -53,10 +53,14 @@ class Tool:
     network: str = "scan"
     # named Docker volumes mounted read-only (volume, path), e.g. the nuclei template set kept up to date by an operator
     data_volumes: tuple[tuple[str, str], ...] = ()
+    # "sandbox": ONX runs the argv (docker, kubernetes or local). "pentagi": the run is a PentAGI flow started through the
+    # organisation's PentAGI connector; the argv only records what was requested.
+    executor: str = "sandbox"
 
     def schema(self) -> dict:
         return {"key": self.key, "name": self.name, "category": self.category, "description": self.description,
                 "impact": self.impact, "binary": self.binary, "image": self.image, "parser": self.parser, "homepage": self.homepage,
+                "executor": self.executor,
                 "params": [p.__dict__ for p in self.params]}
 
 
@@ -95,6 +99,10 @@ def validate_params(tool: Tool, params: dict) -> dict:
             v = str(v).replace(" ", "")
             if not _PORTS.match(v) or any(int(x) > 65535 for x in re.split(r"[,-]", v)):
                 raise ToolParamError(f"{p.name} must be a port list like 22,80,443 or 1-1024")
+        elif p.kind == "text":
+            v = " ".join(str(v).split())  # one line: no control characters reach a prompt or a log
+            if not v or len(v) > (p.max or 2000):
+                raise ToolParamError(f"{p.name} must be 1 to {p.max or 2000} characters")
         elif p.kind == "tags":
             v = str(v).lower()
             if not _TAGS.match(v):
@@ -150,6 +158,10 @@ def _zap(p: dict) -> list[str]:
     return ["zap-baseline.py", "-t", p["target"], "-J", "report.json", "-I", "-m", str(p.get("minutes", 2))]
 
 
+def _pentagi(p: dict) -> list[str]:
+    return ["pentagi-flow", "--target", p["target"], "--max-minutes", str(p.get("max_minutes", 30)), "--objective", p["objective"]]
+
+
 def _sslscan(p: dict) -> list[str]:
     return ["sslscan", "--no-colour", "--", p["target"]]
 
@@ -184,4 +196,10 @@ TOOLS: dict[str, Tool] = {t.key: t for t in [
          ok_exit_codes=(0, 1, 2), writable_paths=("/home/zap",), memory="2g"),  # zap: 1 = FAIL alerts, 2 = WARN alerts
     Tool("sslscan", "sslscan", "validation", "TLS configuration assessment.", "sslscan", "shamelesscookie/sslscan:latest", "low",
          [Param("target", "target", True)], _sslscan, None, ["--version"], "https://github.com/rbsec/sslscan"),
+    Tool("pentagi_flow", "PentAGI flow", "delegated",
+         "Autonomous PentAGI assessment of one in-scope target, through the PentAGI connector. Always needs human approval; "
+         "stopped when the engagement closes or the emergency stop is engaged.", "pentagi", "", "high",
+         [Param("target", "target", True), Param("objective", "text", True, max=2000, help="What the assessment must establish"),
+          Param("max_minutes", "int", default=30, min=5, max=55)],
+         _pentagi, None, [], "https://github.com/vxcontrol/pentagi", executor="pentagi"),
 ]}
