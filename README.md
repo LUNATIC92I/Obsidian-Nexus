@@ -8,6 +8,17 @@ ONX takes concepts from six public projects (ARTEX, CAIRN, HexStrike AI, CyberSt
 PentAGI) and implements them independently. It does not reproduce proprietary features of those
 products. See `documentation/01-research-and-feature-matrix.md`.
 
+## Install in one command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lunatic92i/obsidian-nexus/ccr-24911bf7-8qz64g/install.sh | bash
+```
+
+Or `git clone -b ccr-24911bf7-8qz64g https://github.com/lunatic92i/obsidian-nexus.git && cd obsidian-nexus && ./install.sh`
+(add `--demo` for the demonstration dataset). Needs Docker with Compose v2 and 6 GB of RAM. The script
+generates every secret, a TLS certificate, starts the stack and prints the address and first password.
+Guide in French: `INSTALLATION.md`.
+
 ## What is in the repository
 
 | Path | Content |

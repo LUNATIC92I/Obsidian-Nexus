@@ -36,6 +36,10 @@ Notes:
 
 ## 2. Docker Compose
 
+The quickest way is `./install.sh` (add `--demo` for the demonstration dataset): it runs every step
+below, generates the secrets and prints the address and first password. See `INSTALLATION.md`. The
+manual steps follow.
+
 Requirements: Docker Engine 24 or later with Compose v2, 6 GB RAM (OpenSearch takes 1 GB of heap),
 and `vm.max_map_count=262144` on the host for OpenSearch:
 
