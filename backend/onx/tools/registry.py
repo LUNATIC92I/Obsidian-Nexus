@@ -115,7 +115,10 @@ NUCLEI_TEMPLATES_VOLUME = "onx-nuclei-templates"
 
 
 def _nmap(p: dict) -> list[str]:
-    argv = ["nmap", "-oX", "-", "-Pn" if p.get("skip_ping") else "-PE", "-T" + str(p.get("timing", 3)), "--max-retries", "2"]
+    # The sandbox drops NET_RAW: --unprivileged makes nmap use TCP connect for host discovery and scans
+    # instead of ICMP echo and raw sockets, which fail there.
+    argv = ["nmap", "--unprivileged", "-oX", "-", *(["-Pn"] if p.get("skip_ping") else []), "-T" + str(p.get("timing", 3)),
+            "--max-retries", "2"]
     profile = p.get("profile", "top100")
     if profile in ("top100", "top1000"):  # explicit ports replace the top-ports list
         argv += ["-sT"] if p.get("ports") else ["--top-ports", "100" if profile == "top100" else "1000", "-sT"]

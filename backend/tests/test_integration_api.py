@@ -120,7 +120,7 @@ def test_engagement_scope_four_eyes_and_tool_gateway(client, admin, make_user):
     r = client.post("/api/tools/execute", headers=pent, json={"tool": "nmap", "params": {"target": "10.50.0.10"}, "engagement_id": e["id"]})
     assert r.status_code == 202
     x = client.get(f"/api/tools/executions/{r.json()['id']}", headers=pent).json()
-    assert x["argv"][:3] == ["nmap", "-oX", "-"] and x["status"] == "failed" and "disabled" in x["stderr"]
+    assert x["argv"][:4] == ["nmap", "--unprivileged", "-oX", "-"] and x["status"] == "failed" and "disabled" in x["stderr"]
     # high impact -> approval required, requester cannot self-approve
     r = client.post("/api/tools/execute", headers=pent, json={"tool": "nuclei", "params": {"target": "10.50.0.10", "include_intrusive": True}, "engagement_id": e["id"]})
     assert r.status_code == 403  # high impact exceeds engagement max_impact=medium

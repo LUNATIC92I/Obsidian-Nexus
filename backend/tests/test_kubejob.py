@@ -78,7 +78,7 @@ def test_nmap_runs_as_a_locked_down_job(kube):
     assert c["securityContext"] == {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}}
     assert c["resources"]["limits"]["memory"] == "768Mi" and c["image"] == "instrumentisto/nmap:latest"
     assert job["metadata"]["labels"]["onx.io/network"] == "scan" and job["metadata"]["labels"]["onx.io/sandbox"] == "true"
-    assert c["command"][2].startswith("nmap -oX - -PE -T3 --max-retries 2 --top-ports 100 -sT -- 10.50.0.10 2>/tmp/onx-stderr")
+    assert c["command"][2].startswith("nmap --unprivileged -oX - -T3 --max-retries 2 --top-ports 100 -sT -- 10.50.0.10 2>/tmp/onx-stderr")
 
 
 def test_recon_label_report_file_and_data_volume(kube):
