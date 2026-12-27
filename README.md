@@ -17,7 +17,8 @@ curl -fsSL https://raw.githubusercontent.com/lunatic92i/obsidian-nexus/ccr-24911
 Or `git clone -b ccr-24911bf7-8qz64g https://github.com/lunatic92i/obsidian-nexus.git && cd obsidian-nexus && ./install.sh`
 (add `--demo` for the demonstration dataset). Needs Docker with Compose v2 and 6 GB of RAM. The script
 generates every secret, a TLS certificate, starts the stack and prints the address and first password.
-Guide in French: `INSTALLATION.md`.
+On Windows, run `windows/dist/ONX-Installer.exe` (needs Docker Desktop): it downloads, configures,
+starts and manages the platform from a menu. Guide in French: `INSTALLATION.md`.
 
 ## What is in the repository
 

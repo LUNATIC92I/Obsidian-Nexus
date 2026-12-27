@@ -89,6 +89,22 @@ jobs:
         if: failure()
         with: { name: playwright-report, path: frontend/playwright-report, retention-days: 7 }
 
+  windows-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24" }
+      - name: Vet and build the Windows installer
+        working-directory: windows/launcher
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+      - run: windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: ONX-Installer, path: windows/dist/ONX-Installer.exe }
+
   images:
     runs-on: ubuntu-latest
     needs: [backend, frontend]

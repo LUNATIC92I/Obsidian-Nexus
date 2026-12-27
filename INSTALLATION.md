@@ -1,12 +1,38 @@
 # Installer OBSIDIAN NEXUS
 
-## Ce qu'il faut
+## Windows : l'installateur ONX-Installer.exe
+
+1. Installez **Docker Desktop** : https://docs.docker.com/desktop/setup/install/windows-install/
+   (si vous l'oubliez, l'installateur propose de l'installer avec winget). Lancez-le une fois et
+   acceptez ses conditions.
+2. Téléchargez **ONX-Installer.exe** :
+   https://github.com/lunatic92i/obsidian-nexus/raw/ccr-24911bf7-8qz64g/windows/dist/ONX-Installer.exe
+3. Double-cliquez dessus et choisissez **1 Installer**. Répondez « o » si vous voulez les données de
+   démonstration.
+
+L'installateur télécharge la plateforme (git n'est pas nécessaire), génère les secrets, crée le
+certificat HTTPS, choisit des ports libres, règle Docker pour OpenSearch, démarre les services, puis
+ouvre la console dans le navigateur. L'adresse, l'utilisateur et le mot de passe de première
+connexion s'affichent et sont enregistrés dans `Acces-ONX.txt`.
+
+Le même programme sert ensuite à tout gérer : mettre à jour, démarrer, arrêter, ouvrir la console,
+voir l'état et les journaux, désinstaller. Les fichiers sont dans `%LOCALAPPDATA%\ObsidianNexus`.
+En ligne de commande : `ONX-Installer.exe install --demo`, `start`, `stop`, `status`, `logs`, `open`,
+`uninstall`.
+
+Le programme n'est pas signé : au premier lancement, Windows SmartScreen peut afficher « Windows a
+protégé votre ordinateur ». Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
+Docker Desktop doit disposer d'environ 6 Go de mémoire (Settings, Resources).
+
+## Linux et macOS
+
+### Ce qu'il faut
 
 * Linux (ou macOS) avec **Docker** et **Docker Compose v2** : https://docs.docker.com/engine/install/
 * 6 Go de RAM et environ 10 Go de disque
 * `git`, `curl` et `openssl` (présents sur la plupart des systèmes)
 
-## Installation en une commande
+### Installation en une commande
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/lunatic92i/obsidian-nexus/ccr-24911bf7-8qz64g/install.sh | bash
@@ -34,7 +60,7 @@ prêts et protège le journal d'audit. La première fois, comptez 5 à 15 minute
 Ouvrez l'adresse dans le navigateur (acceptez l'avertissement du certificat autosigné), connectez-vous,
 choisissez un nouveau mot de passe, puis activez la double authentification dans *Settings*.
 
-## Options utiles
+### Options utiles
 
 | Commande | Effet |
 |---|---|

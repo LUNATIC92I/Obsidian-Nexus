@@ -1,0 +1,22 @@
+{
+  "RT_GROUP_ICON": { "APP": { "0000": ["icon.png", "icon16.png"] } },
+  "RT_MANIFEST": { "#1": { "0409": {
+    "identity": { "name": "ObsidianNexus.Installer", "version": "1.0.0.0" },
+    "description": "OBSIDIAN NEXUS installer",
+    "minimum-os": "win10",
+    "execution-level": "as invoker",
+    "dpi-awareness": "system",
+    "use-common-controls-v6": false
+  } } },
+  "RT_VERSION": { "#1": { "0000": {
+    "fixed": { "file_version": "1.0.0.0", "product_version": "1.0.0.0" },
+    "info": { "040c": {
+      "CompanyName": "Obsidian Nexus",
+      "FileDescription": "Installation et gestion d'OBSIDIAN NEXUS",
+      "FileVersion": "1.0.0",
+      "OriginalFilename": "ONX-Installer.exe",
+      "ProductName": "OBSIDIAN NEXUS",
+      "ProductVersion": "1.0.0"
+    } }
+  } } }
+}
